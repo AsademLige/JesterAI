@@ -51,8 +51,8 @@ class SystemKeyboard():
             builder.button(text=job.id,
                 callback_data=JobsCF(action="choice", job_id=job.id))
             
-        builder.button(text=dict.exit,
-            callback_data=JobsCF(action="exit"))
+        builder.button(text=dict.back,
+            callback_data=JobsCF(action="back"))
         
         builder.adjust(2)
         
@@ -64,8 +64,8 @@ class SystemKeyboard():
         builder.button(text=dict.trigger,
             callback_data=JobsCF(action="trigger"))
 
-        builder.button(text=dict.exit,
-            callback_data=JobsCF(action="exit"))
+        builder.button(text=dict.back,
+            callback_data=JobsCF(action="back"))
         
         builder.adjust(2)
         
@@ -79,6 +79,9 @@ class SystemKeyboard():
 
         builder.button(text="💬 Настройки чатов",
             callback_data=AdminSettingsCF(action="chat_list"))
+
+        builder.button(text="📅 События",
+            callback_data=AdminSettingsCF(action="jobs"))
 
         builder.button(text=dict.exit,
             callback_data=AdminSettingsCF(action="exit"))

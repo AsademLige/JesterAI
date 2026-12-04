@@ -33,24 +33,20 @@ compose up -d --build --remove-orphans
 echo
 echo "⏳ Ожидание Tunnel..."
 
-BATTLE_API_URL=""
 FRONTEND_URL=""
+ENVSYNC_URL=""
 
 for i in {1..60}; do
 
-    if [ -z "$BATTLE_API_URL" ]; then
-        if [ -f "api_url.txt" ]; then
-            BATTLE_API_URL=$(cat api_url.txt | head -n 1)
-        fi
+    if [ -z "$FRONTEND_URL" ] && [ -f "frontend_url.txt" ]; then
+        FRONTEND_URL=$(cat frontend_url.txt | head -n 1)
     fi
 
-    if [ -z "$FRONTEND_URL" ]; then
-        if [ -f "frontend_url.txt" ]; then
-            FRONTEND_URL=$(cat frontend_url.txt | head -n 1)
-        fi
+    if [ -f "src/core/services/mini_app_gladiators/.env" ]; then
+        ENVSYNC_URL=$(sed -n 's/^API_URL=//p' src/core/services/mini_app_gladiators/.env | head -n 1)
     fi
 
-    if [ -n "$BATTLE_API_URL" ] && [ -n "$FRONTEND_URL" ]; then
+    if [ -n "$FRONTEND_URL" ] && [ "$ENVSYNC_URL" = "$FRONTEND_URL" ]; then
         break
     fi
 
@@ -61,28 +57,22 @@ done
 echo
 echo "--------------------------------------------------"
 
-if [ -n "$BATTLE_API_URL" ]; then
-    echo "✅ API:"
-    echo "   $BATTLE_API_URL"
-
-    echo "BATTLE_API_URL=$BATTLE_API_URL" \
-        > src/core/services/mini_app_fighting/.env
-
-    echo "API_URL=$BATTLE_API_URL" \
-        > src/core/services/mini_app_fishing/.env
-
-    echo "API_URL=$BATTLE_API_URL" \
-        > src/core/services/mini_app_gladiators/.env
-else
-    echo "❌ API tunnel не найден"
-fi
-
 if [ -n "$FRONTEND_URL" ]; then
-    echo "✅ Frontend:"
+    echo "✅ Mini app + API (один origin, CORS не нужен):"
     echo "   $FRONTEND_URL"
+    echo
+    echo "   API через тот же туннель: $FRONTEND_URL/api/gladiators"
+    if [ "$ENVSYNC_URL" = "$FRONTEND_URL" ]; then
+        echo "   .env гладиаторов синхронизирован: API_URL=$ENVSYNC_URL"
+    else
+        echo "   ⚠️ .env гладиаторов отстал: API_URL=${ENVSYNC_URL:-<пусто>} — ждёт env-sync"
+    fi
+    echo
+    echo "   Не забыть обновить Web App URL в @BotFather на $FRONTEND_URL"
 else
     echo "❌ Frontend tunnel не найден"
 fi
 
 echo "--------------------------------------------------"
+echo "Локально без туннеля: http://localhost:5175 (?debug=1 — бои на моках)"
 echo "Выход: ./dev.sh stop"

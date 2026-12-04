@@ -42,11 +42,13 @@ class ItemActions(Enum):
     effects = "effects"
     energy = "energy"
     heal = "heal"
+    loto = "loto"
 
 class ItemsManager():
     user_repo:IUserRepository
     customer:User
-    
+
+    LOTO_SYMBOLS = ["🍒", "🍎", "🍆", "🍋", "🍇", "🍑"]
     def __init__(self, user_repo:IUserRepository):
         self.user_repo = user_repo
         self.db = DataBase()
@@ -133,6 +135,9 @@ class ItemsManager():
             else:
                 usage_result += f"🐀 Попытка кражи не удалась, {target_link} оказался нищуком!\n"
 
+        if (ItemActions.loto.name in effects):
+            usage_result += await self.instant_loto(user, item, quantity)
+
         if (ItemActions.mark_user.name in effects):
             from apps.tg_bot.handlers.interactive import marked_users
             marked_users[target.tg_id if target else user.tg_id] = (datetime.now(), datetime.now())
@@ -210,4 +215,55 @@ class ItemsManager():
                 return True
         else:
             return False
+
+    def __loto_win_combo(self) -> str:
+        symbol = random.choice(self.LOTO_SYMBOLS)
+        return f"{symbol}{symbol}{symbol}"
+
+    def __loto_lose_combo(self) -> str:
+        return "".join(random.sample(self.LOTO_SYMBOLS, 3))
+
+    async def instant_loto(self, user: User, item: InventoryItem, quantity: int = 1) -> str:
+        """Моментальный лотерейный билет: 30% пусто, 40% деньги, 30% предмет"""
+        if (not await self.user_repo.user_item_transaction(user, item, -quantity)):
+            return ""
+
+        from features.battles.loot_manager import DropTags
+
+        user_link:str = self.dict.get_user_link(user.tg_name, user.tg_id)
+        total_money:int = 0
+        lines:List[str] = []
+
+        for _ in range(quantity):
+            roll = random.random()
+
+            if (roll < 0.30):
+                lines.append(f"{self.__loto_lose_combo()} — пусто! {random.choice(['Можешь туз им подтереть', 'Протер дырку, теперь неликвид', 'Это был билет из прошлогодней партии', 'Все же лохотрон...'])}")
+                continue
+
+            if (roll < 0.70):
+                base = max(item.price, 5)
+                money = random.randrange(base, base * 3 + 1)
+                total_money += money
+                lines.append(f"{self.__loto_win_combo()} — выигрыш {self.dict.money_wrapper(money)}")
+                continue
+
+            ###Выигрыш предметом; если пул пуст — откатываемся в деньги
+            tag = random.choices([DropTags.common, DropTags.rare, DropTags.epic],
+                                 weights=[70, 25, 5])[0]
+            prize = await self.user_repo.get_random_item_by_tag(tag)
+            if (prize):
+                await self.user_repo.user_item_transaction(user, prize, 1)
+                lines.append(f"{self.__loto_win_combo()} — выпадает {prize.utf8_icon or ''} <code>{prize.title}</code>!")
+            else:
+                base = max(item.price, 5)
+                money = random.randrange(base, base * 3 + 1)
+                total_money += money
+                lines.append(f"{self.__loto_win_combo()} — выигрыш {self.dict.money_wrapper(money)}")
+
+        if (total_money > 0):
+            await self.user_repo.update(user, money=user.money + total_money)
+
+        return (f"🎟 {user_link} скребет <code>{item.title}</code>:\n" + 
+                "\n".join(lines) + "\n")
             

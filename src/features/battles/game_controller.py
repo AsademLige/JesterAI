@@ -16,6 +16,9 @@ import random
 
 CACHE_TTL = 600
 CACHE_MAXSIZE = 100
+###План боя живёт дольше самого боя: бой удаляется в момент генерации плана,
+###а клиенту ещё нужно показать раунды и вернуться к ним после перезагрузки
+PLAN_TTL = 3600
 
 class GameController:
     _instance = None
@@ -46,6 +49,9 @@ class GameController:
             self.battles_tasks: TTLCache[int, List[asyncio.Task]] = TTLCache(
                 maxsize=CACHE_MAXSIZE, ttl=CACHE_TTL
             )
+            self.planned_battles: TTLCache[int, dict] = TTLCache(
+                maxsize=CACHE_MAXSIZE, ttl=PLAN_TTL
+            )
 
     async def prepare_hunt(self, hunter: User) -> Tuple[str, BattleManager]:
         get_boss: bool = random.random() < 0.1
@@ -67,11 +73,21 @@ class GameController:
         
         return (self.started_battles[hunter.tg_id].prepare_battle(), self.started_battles[hunter.tg_id])
 
-    async def prepare_gladiators(self, started_by: User):
-        self.started_battles[started_by.tg_id] = await BattleManager.gladiators(
-            self.monster_repo
+    async def prepare_gladiators(self, started_by: User, monster_ids: Optional[List[int]] = None,
+                                 bet_index: Optional[int] = None, bet_amount: Optional[int] = None):
+        battle: BattleManager = await BattleManager.gladiators(
+            self.monster_repo, monster_ids=monster_ids
         )
-        return self.started_battles[started_by.tg_id].prepare_battle()
+
+        if len(battle.members) < 2:
+            battle = await BattleManager.gladiators(self.monster_repo)
+            bet_index = None
+
+        if bet_index is not None and bet_amount and 0 <= bet_index < len(battle.members):
+            battle.members[bet_index].bet(bet_amount)
+
+        self.started_battles[started_by.tg_id] = battle
+        return battle.prepare_battle()
 
     def start_battle(self, started_by: User, init_message: Message):
         if started_by.tg_id in self.started_battles:
@@ -123,7 +139,9 @@ class GameController:
             battle_log: str = ""
             if status:
                 if status[1] == BattlePhases.BATTLE_END:
-                    if battle.mode == BattleMode.GLADIATORS and status[2]:
+                    ###В режиме гладиаторов лог нужен и при ничьей —
+                    ###он ставит кулдаун и обновляет статистику арены
+                    if battle.mode == BattleMode.GLADIATORS:
                         battle_log = await self.__gladiators_log(
                             started_by, battle, status
                         )
@@ -136,7 +154,7 @@ class GameController:
                     await self.delete_battle(started_by.tg_id, False)
                 return (status[0] + battle_log, status[1], status[2])
 
-            return ("Произошла ошибка", status[1], status[2])
+            return None
 
     async def __gladiators_log(
         self,
@@ -147,30 +165,29 @@ class GameController:
         if not battle.mode == BattleMode.GLADIATORS:
             return ""
 
+        winner: Optional[BattleUnit] = status[2]
+
         for gladiator in battle.members:
             await self.monster_repo.update_monster_status(
                 gladiator.entity.id,
                 {
                     MonsterStatsORM.arena_fights.name: MonsterStatsORM.arena_fights + 1,
                     MonsterStatsORM.arena_wins.name: MonsterStatsORM.arena_wins
-                    + (1 if (status[2] == gladiator) else 0),
+                    + (1 if (winner == gladiator) else 0),
                 },
             )
 
         ###TODO:Можно объединить в один метод update_user
         await self.user_repo.update(started_by, last_gladiators_bet=datetime.now())
 
-        if status[2].bet_money > 0:
-            if await self.user_repo.update(
+        if winner and winner.bet_money > 0:
+            ###Выплата без текста — mini app показывает награду отдельной
+            ###строкой [НАГРАДА], а сообщение в чат формирует API
+            await self.user_repo.update(
                 started_by,
-                money=started_by.money + status[2].bet_money,
-                gladiators_bet_win=started_by.gladiators_bet_win + status[2].bet_money,
-            ):
-                return (
-                    "<i>\n\nСтавка сыграла! "
-                    f"{battle.dict.get_user_link(started_by.tg_name, started_by.tg_id)} "
-                    f"получает {battle.dict.money_wrapper(status[2].bet_money)}</i>\n"
-                )
+                money=started_by.money + winner.bet_money,
+                gladiators_bet_win=started_by.gladiators_bet_win + winner.bet_money,
+            )
         return ""
 
     async def __hunt_end_log(

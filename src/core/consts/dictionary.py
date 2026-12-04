@@ -1221,7 +1221,8 @@ class Dictionary():
                         opponent_status:Optional[AttackResult],
                         mode:BattleMode = BattleMode.HUNT):
         full_log:str = ""
-        status_icon:str = "⏳" if (active_status and active_status.status == AttackStatus.NONE) else "🩸" if (active_status and active_status.status == AttackStatus.DAMAGED) else "🛡"
+        status_icon:str = "🩸" if (active_status and active_status.status == AttackStatus.DAMAGED) else \
+                          "🛡" if (active_status and active_status.status == AttackStatus.DEFENDED) else "⏳"
 
         opponent_damage_str:str = ""
         active_damage_str:str = ""
@@ -1230,7 +1231,7 @@ class Dictionary():
             opponent_damage_str = f"Получено: <code>{(f'🎯{active_status.damage}!') if (active_status.attack_dice == 20) else (f'💥{active_status.damage}') }</code>" if active_status.damage else ""
 
         if (opponent_status):
-            active_damage_str = f"Нанесено: <code>{(f'🎯{opponent_status.damage}!') if (opponent_status.damage) else (f'💥{opponent_status.damage}') }</code>" if opponent_status.damage else ""
+            active_damage_str = f"Нанесено: <code>{(f'🎯{opponent_status.damage}!') if (opponent_status.attack_dice == 20) else (f'💥{opponent_status.damage}') }</code>" if opponent_status.damage else ""
 
         action_protect:str = tp.text_replacement(random.choice(self.battle_protect_description), 
                                                 {**self.get_part_cases(active.protected_parts),
@@ -1257,7 +1258,7 @@ class Dictionary():
             full_log += f"{active.short_battle_name} {action_damaged}"    
         
         full_log += f'{active.short_battle_name if (not full_log) else ", затем"} {action_attack}'\
-              if (opponent_status.status == AttackStatus.DAMAGED) else ''
+              if (opponent_status and opponent_status.status == AttackStatus.DAMAGED) else ''
 
         if (mode == BattleMode.HUNT):
             full_log += f"\n[{active_damage_str}{' | ' if (active_damage_str and opponent_damage_str) else ''}{opponent_damage_str}]" \

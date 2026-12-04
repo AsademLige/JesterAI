@@ -18,7 +18,6 @@ import apps.tg_bot.handlers.send_media as send_media
 from core.consts.dictionary import Dictionary
 import apps.tg_bot.handlers.captcha as captcha
 import apps.tg_bot.handlers.admin_settings as admin_settings
-import apps.tg_bot.handlers.system as system
 import apps.tg_bot.handlers.store as store
 import apps.tg_bot.handlers.start as start
 from apps.tg_bot.commands import Commands
@@ -57,7 +56,6 @@ async def main():
                       gamba_house.rt,
                       captcha.rt,
                       admin_settings.rt,
-                      system.rt,
                       store.rt,
                       hunt.rt,
                       user.rt,

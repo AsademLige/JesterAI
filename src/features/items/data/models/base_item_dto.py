@@ -72,14 +72,15 @@ class BaseItem(BaseModel):
     def can_target(self) -> bool:
         if not self.action:
             return False
-            
+
         try:
             action_json = json.loads(self.action)
             if isinstance(action_json, dict):
-                return "can_target" in action_json and action_json["can_target"]
+                ###Поля может не быть в старых предметах — цель разрешена по умолчанию
+                return bool(action_json.get("can_target", True))
         except json.JSONDecodeError:
             pass
-            
+
         return False
 
     def roll_weight(self) -> Optional[float]:

@@ -1,4 +1,5 @@
 
+from features.bestiary.data.repository.gino_bestiary_repository import GinoBestiaryRepository
 from features.user.data.models.user_inventory_link_orm import UserInventoryLinkORM
 from features.user.data.repository.user_repository import IUserRepository
 from features.user.data.models.user_stats_orm import UserStatsORM
@@ -23,6 +24,7 @@ class GinoUserRepository(IUserRepository):
     _instance = None
     db = DataBase()
     prefs = Prefs()
+    bestiary_repo = GinoBestiaryRepository()
     _cache:TTLCache
     _tg_id_map:TTLCache
     
@@ -61,6 +63,7 @@ class GinoUserRepository(IUserRepository):
     def clear_cache(self):
         self._cache.clear()
         self._tg_id_map.clear()
+        self.logger.send_log("user_repo", logging.INFO, "user cache cleared")
 
     def clear_user_cache(self, user:User):
         self._cache.pop(user.id, None)
@@ -303,6 +306,9 @@ class GinoUserRepository(IUserRepository):
                 )
                 await new_item.create()
 
+            if quantity > 0:
+                await self.bestiary_repo.register_item(user, item)
+
             inventory_item = next((i for i in user.inventory if i.id == item.id), None)
 
             if inventory_item:
@@ -338,6 +344,10 @@ class GinoUserRepository(IUserRepository):
                 meta=meta
             )
             await link.create()
+
+            weight = (meta or {}).get("weight_kg")
+            record_value = float(weight) if isinstance(weight, (int, float)) else None
+            await self.bestiary_repo.register_item(user, item, record_value)
 
             user.inventory.append(InventoryItem(
                 id=item.id,

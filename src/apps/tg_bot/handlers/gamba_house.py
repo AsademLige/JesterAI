@@ -1,5 +1,10 @@
+from datetime import timedelta
+import math
+
+from features.battles.data.repository.gino_monsters_repository import GinoMonstersRepository
+from features.battles.game_controller import GameController
 from features.game_engine.data.repository.gino_bot_settings_repository import GinoBotSettingsRepository
-from apps.tg_bot.keyboards.callback_fabrics import DiceGameCF, GambaChoiceCF, TrashLotoCF
+from apps.tg_bot.keyboards.callback_fabrics import DiceGameCF, GambaChoiceCF, GladiatorsCF, TrashLotoCF
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.gamba_house.domain.trash_loto_manager import TrashLotoManager
 from apps.tg_bot.keyboards.gamba_house_keyboard import GambaHouseKeyboard
@@ -8,21 +13,25 @@ from apps.tg_bot.providers.random_provider import TelegramRandomProvider
 from features.gamba_house.domain.dice_manager import DiceGameManager
 from domain.controllers.rights_controller import RightsController
 from apps.tg_bot.keyboards.battle_keyboard import BattleKeyboard
-from aiogram.types import FSInputFile, Message, CallbackQuery
+from aiogram.types import FSInputFile, LinkPreviewOptions, Message, CallbackQuery
+from features.battles.battle_manager import BattleManager
 from features.user.data.dtos.user_dto import User
 from aiogram.filters import Command, StateFilter
 from apps.tg_bot.commands import Commands as cn
 from core.consts.dictionary import Dictionary
 from aiogram.fsm.context import FSMContext
+from core.utils.enums import BattleMode, BattlePhases
 from core.consts.consts import Consts
 from core.consts.config import Prefs
 from aiogram.enums import ParseMode
 from core.utils.utils import Utils
+from redis.asyncio import Redis
 from aiogram.types import Message
 from aiogram import Router, F
-from typing import List
+from typing import List, Optional
 from aiogram import Bot
 import asyncio
+import json
 import os
 
 prefs = Prefs()
@@ -37,6 +46,20 @@ user_repo:GinoUserRepository = GinoUserRepository()
 
 dice_manager = DiceGameManager(dict)
 trash_loto_manager = TrashLotoManager(dict)
+
+game_controller = GameController(user_repo, GinoMonstersRepository())
+
+GLADIATORS_PENDING_KEY = "gladiators:pending:{}"
+GLADIATORS_PENDING_TTL = 3600
+
+_redis_client: Optional[Redis] = None
+
+def get_redis_client() -> Redis:
+    """Ленивая инициализация Redis клиента"""
+    global _redis_client
+    if _redis_client is None:
+        _redis_client = Redis(host='redis-broker', port=6379, decode_responses=True)
+    return _redis_client
 
 ###Открываем меню гамбы
 @rt.message(StateFilter(None), Command(cn.gamba_house))
@@ -67,8 +90,17 @@ async def process_gamba_house(user_tg_id: int, message: Message, state: FSMConte
 
     photo = FSInputFile(os.path.join(Consts.IMAGES_DIR, f"gamba_house.webp"))
 
+    dice_delta:Optional[timedelta] = await dice_manager.check_cool_down(user)
+    dice_cooldown:Optional[str] = Utils.timedelta_to_hhmm(dice_delta) if dice_delta else None
+
+    arena_cooldown:Optional[str] = None
+    if (user.last_gladiators_bet):
+        arena_delta:timedelta = Utils.get_time_delta(user.last_gladiators_bet, 1)
+        if (math.floor(arena_delta.total_seconds() / 3600) < 0):
+            arena_cooldown = Utils.timedelta_to_hhmm(arena_delta)
+
     answer = await bot.send_photo(message.chat.id, photo, caption=dict.gamba_house_description(total, user),
-                                    reply_markup=gamba_house_kb.gamba_choice(user),
+                                    reply_markup=gamba_house_kb.gamba_choice(user, dice_cooldown, arena_cooldown),
                                     parse_mode=ParseMode.HTML)
     
     await Utils.delete_old_message([answer], 15)
@@ -178,95 +210,130 @@ async def trash_loto(callback: CallbackQuery, callback_data: TrashLotoCF, state:
     if (have_delete_rights):
         await Utils.delete_old_message([result["slot_msg"], msg], 15)
         
-# ###Гладиаторы!
-# @rt.callback_query(GladiatorsCF.filter(F.action == "gladiators"))
-# async def gladiators(callback: CallbackQuery, callback_data: GladiatorsCF, 
-#                      state: FSMContext, game_controller:GameController):
+###Гладиаторы!
+@rt.callback_query(GladiatorsCF.filter(F.action == "gladiators"))
+async def gladiators(callback: CallbackQuery, callback_data: GladiatorsCF, 
+                     state: FSMContext, bot_name:str):
     
-#     state_data = await state.get_data()
-#     if (not 'user' in state_data): return
-#     user: User = state_data["user"]
+    state_data = await state.get_data()
+    if (not 'user' in state_data): return
+    user: User = state_data["user"]
 
-#     if (user.tg_id != callback_data.user_id):
-#         return
-#     await callback.message.delete()
+    if (user.tg_id != callback_data.user_id):
+        return
 
-#     delta:timedelta = Utils.get_time_delta(user.last_gladiators_bet, 1)
-#     if (math.floor(delta.total_seconds() / 3600) < 0):
-#         answer = await bot.send_message(user.chat_id, 
-#                                         dict.timer_message(user, Utils.timedelta_to_hhmm(delta)), 
-#                              parse_mode=ParseMode.HTML)
-#         await Utils.delete_old_message([answer], 10)
-#         return
-    
-#     if (game_controller.get_battle(user)):
-#         answer = await callback.message.answer("⚔️ Ставка уже сделана!")
-#         await Utils.delete_old_message([answer], 5)
-#         return
-    
-#     await state.update_data(user=user)
+    user_repo.clear_user_cache(user)
+    user = await user_repo.get_user(tg_id=user.tg_id) or user
+    await state.update_data(user=user)
 
-#     answer = await bot.send_message(user.chat_id, await game_controller.prepare_gladiators(user),
-#                                     reply_markup=combat_kb.battle_keyboard(user, game_controller.get_battle(user)),
-#                                     parse_mode=ParseMode.HTML)
-    
-# ###Ставка на гладиатора
-# @rt.callback_query(GladiatorsCF.filter(F.action == "bet"))
-# async def gladiators_bet(callback: CallbackQuery, callback_data: GladiatorsCF, 
-#                          state: FSMContext, game_controller:GameController):
-#     state_data = await state.get_data()
-#     if (not 'user' in state_data): return
-#     user: User = state_data["user"]
+    if (user.last_gladiators_bet):
+        delta:timedelta = Utils.get_time_delta(user.last_gladiators_bet, 1)
+        if (math.floor(delta.total_seconds() / 3600) < 0):
+            answer = await bot.send_message(callback.message.chat.id, 
+                                            dict.timer_message(user, Utils.timedelta_to_hhmm(delta)), 
+                                 parse_mode=ParseMode.HTML)
+            await Utils.delete_old_message([answer], 10)
+            return
 
-#     if (user.tg_id != callback_data.user_id or not callback_data.bet):
-#         return
+    message = callback.message
 
-#     if (user.money < callback_data.bet):
-#         await game_controller.delete_battle(user.tg_id)
-#         await callback.message.delete()
-#         answer = await bot.send_message(user.chat_id, dict.not_enough_money(user),
-#                             parse_mode=ParseMode.HTML)
-#         await Utils.delete_old_message([callback.message, answer])
-#         return
-    
-#     if (not await user_repo.update(user, money=user.money - callback_data.bet, 
-#                                    gladiators_bet=user.gladiators_bet + callback_data.bet)):
-    
-#         await bot.send_message(user.chat_id, dict.trash_loto_error, parse_mode=ParseMode.HTML)
-#         return
-    
-#     battle:BattleManager = game_controller.get_battle(user)
+    battle:Optional[BattleManager] = game_controller.get_battle(user)
+    pending = await get_redis_client().get(GLADIATORS_PENDING_KEY.format(user.tg_id))
 
-#     if (battle.phase == BattlePhases.PREPARE):
-#         game_controller.start_battle(user, callback.message)
+    if (pending or (battle and battle.mode == BattleMode.GLADIATORS 
+                    and battle.get_bet_gladiator())):
+        try:
+            await message.delete()
+        except:
+            pass
+        link_message = await send_gladiators_link(message.chat.id, bot_name)
+        await Utils.delete_old_message([link_message], 10)
+        return
 
-#     if (type(callback_data.gladiator_id) is int):
-#         battle.members[callback_data.gladiator_id].bet(callback_data.bet)
-    
-#     status:Optional[Tuple[str, BattlePhases, BattleUnit]] = await game_controller.get_battle_status(user)
-#     if (status):
-#         await callback.message.edit_text(status[0],
-#                                         reply_markup=combat_kb.battle_keyboard(user, battle) \
-#                                         if (not status[1] == BattlePhases.BATTLE_END) else None,
-#                                         parse_mode=ParseMode.HTML)
-    
-# ###Бой гладиаторов
-# @rt.callback_query(GladiatorsCF.filter(F.action == "gladiators_fight"))
-# async def gladiators_fight(callback: CallbackQuery, callback_data: GladiatorsCF, 
-#                            state: FSMContext, game_controller:GameController):
-#     if (await SafeEditMessage.is_locked(callback)): return
-#     state_data = await state.get_data()
-#     if (not 'user' in state_data): return
-#     user: User = state_data["user"]
+    if (battle and battle.mode == BattleMode.GLADIATORS and battle.phase == BattlePhases.PREPARE):
+        intro:str = battle.prepare_battle()
+    else:
+        intro = await game_controller.prepare_gladiators(user)
+        battle = game_controller.get_battle(user)
 
-#     if (user.tg_id != callback_data.user_id):
-#         return
-    
-#     battle:BattleManager = game_controller.get_battle(user)
-#     status:Optional[Tuple[str, BattlePhases, Optional[BattleUnit]]] = await game_controller.get_battle_status(user)
+    try:
+        await message.delete()
+    except:
+        pass
 
-#     if (status):
-#         await SafeEditMessage.safe_edit(callback,status[0],
-#                                         reply_markup=combat_kb.battle_keyboard(user, battle) \
-#                                         if (not status[1] == BattlePhases.BATTLE_END) else None,
-#                                         parse_mode=ParseMode.HTML)
+    await bot.send_message(message.chat.id, intro,
+                           reply_markup=combat_kb.battle_keyboard(user, battle),
+                           parse_mode=ParseMode.HTML)
+
+async def send_gladiators_link(chat_id: int, bot_name: str) -> Message:
+    return await bot.send_message(chat_id,
+            f"⚔️ <a href='https://t.me/{bot_name}/gladiators?startapp={chat_id}'>Отскребайте с песка прошлых бойцов!</a>",
+            link_preview_options=LinkPreviewOptions(
+                is_disabled=False,
+                prefer_large_media=True,
+            ),
+            parse_mode=ParseMode.HTML)
+
+###Ставка на гладиатора
+@rt.callback_query(GladiatorsCF.filter(F.action == "bet"))
+async def gladiators_bet(callback: CallbackQuery, callback_data: GladiatorsCF, 
+                         state: FSMContext, bot_name:str):
+    state_data = await state.get_data()
+    if (not 'user' in state_data): return
+    user: User = state_data["user"]
+
+    if (user.tg_id != callback_data.user_id or not callback_data.bet):
+        return
+
+    battle:Optional[BattleManager] = game_controller.get_battle(user)
+    if (not battle or not battle.mode == BattleMode.GLADIATORS 
+        or not battle.phase == BattlePhases.PREPARE):
+        return
+
+    gladiator_id = callback_data.gladiator_id
+    if (type(gladiator_id) is not int or not (0 <= gladiator_id < len(battle.members))):
+        return
+
+    if (battle.get_bet_gladiator()):
+        return
+
+    user_repo.clear_user_cache(user)
+    user = await user_repo.get_user(tg_id=user.tg_id) or user
+    await state.update_data(user=user)
+
+    if (user.money < callback_data.bet):
+        await callback.message.delete()
+        answer = await bot.send_message(callback.message.chat.id, dict.not_enough_money(user),
+                            parse_mode=ParseMode.HTML)
+        await Utils.delete_old_message([answer], 10)
+        return
+    
+    if (not await user_repo.update(user, money=user.money - callback_data.bet, 
+                                   gladiators_bet=user.gladiators_bet + callback_data.bet)):
+    
+        await bot.send_message(callback.message.chat.id, dict.trash_loto_error, parse_mode=ParseMode.HTML)
+        return
+    
+    battle.members[gladiator_id].bet(callback_data.bet)
+
+    pending = {
+        "monster_ids": [m.entity.id for m in battle.members],
+        "bet_index": gladiator_id,
+        "bet_amount": callback_data.bet,
+        "chat_id": callback.message.chat.id,
+    }
+    await get_redis_client().set(GLADIATORS_PENDING_KEY.format(user.tg_id),
+                                 json.dumps(pending), ex=GLADIATORS_PENDING_TTL)
+
+    link = f"https://t.me/{bot_name}/gladiators?startapp={callback.message.chat.id}"
+    gladiator = battle.members[gladiator_id]
+
+    try:
+        await callback.message.edit_text(
+            callback.message.html_text + \
+                f"\n\n🎯 Ставка {callback_data.bet}💰 на {gladiator.utf8_icon} " + \
+                f"<code>{gladiator.entity.name}</code> принята!" + \
+                f"\n⚔️ <a href='{link}'>Теперь на арену!</a>",
+            parse_mode=ParseMode.HTML)
+    except:
+        pass

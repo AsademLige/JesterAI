@@ -35,30 +35,18 @@ services:
     working_dir: /app
     volumes:
       - ./src/core/services/mini_app_gladiators:/app
+      - ./dev_proxy.py:/tools/dev_proxy.py:ro
+    environment:
+      - DOCROOT=/app
+      - API_URL=http://api:8000
+      - API_PATH_PREFIX=/api
+      - PORT=5173
     ports:
       - "5175:5173"
-    command: python3 -m http.server 5173
+    command: python3 /tools/dev_proxy.py
     restart: unless-stopped
-
-  frontend-api:
-    image: alpine:latest
-    restart: unless-stopped
-    volumes:
-      - .:/app
-    command: >
-      sh -c "apk add --no-cache openssh-client grep &&  ssh -t -t -p 443 -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:api:8000 serveo.net 2>&1 |  tee /dev/stderr |  grep --line-buffered -Eo 'https://[a-zA-Z0-9.-]+\.serveousercontent\.com' > /app/api_url.txt"
     depends_on:
       - api
-
-  env-watcher:
-    image: alpine:latest
-    restart: unless-stopped
-    volumes:
-      - .:/app
-    command: >
-      sh -c "LAST=none; while true; do if [ -s /app/api_url.txt ]; then CUR=$$(head -n 1 /app/api_url.txt); if [ -n $$CUR ] && [ $$CUR != $$LAST ]; then echo BATTLE_API_URL=$$CUR > /app/src/core/services/mini_app_fighting/.env; echo API_URL=$$CUR > /app/src/core/services/mini_app_fishing/.env; echo env updated: $$CUR; LAST=$$CUR; fi; fi; sleep 5; done"
-    depends_on:
-      - frontend-api
 
   pinggy-frontend:
     image: alpine:latest
@@ -70,6 +58,30 @@ services:
     depends_on:
       - frontend_gladiators
       - api
+
+  # Хост туннеля меняется при каждом переподключении, поэтому .env гладиаторов
+  # перезаписывается следилкой, а не правится руками.
+  env-sync:
+    image: alpine:latest
+    restart: unless-stopped
+    volumes:
+      - .:/tunnel:ro
+      - ./src/core/services/mini_app_gladiators:/site
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          url=$(tr -d '\r\n' < /tunnel/frontend_url.txt 2>/dev/null)
+          case "$$url" in
+            https://*)
+              want="API_URL=$$url"
+              [ "$$(cat /site/.env 2>/dev/null)" != "$$want" ] && printf '%s\n' "$$want" > /site/.env && echo ".env -> $$url"
+              ;;
+          esac
+          sleep 2
+        done
+    depends_on:
+      - pinggy-frontend
       # cloudflared-frontend-gladiators:
       #   image: cloudflare/cloudflared:latest
       #   restart: unless-stopped

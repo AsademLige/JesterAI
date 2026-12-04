@@ -5,7 +5,7 @@ from apps.tg_bot.commands import Commands as cn
 from core.data.data_base import DataBase
 from core.consts.dictionary import Dictionary
 from core.utils.utils import Utils
-from aiogram.filters import Command
+from aiogram.filters import Command, StateFilter
 from aiogram.enums import ParseMode
 from core.consts.config import Prefs
 from aiogram import Router, F
@@ -19,12 +19,12 @@ db = DataBase()
 rt = Router()
 
 ### Запустить бота
-@rt.message(Command(cn.start))
+@rt.message(StateFilter(None), Command(cn.start))
 async def start_handler(message: Message):
     await message.answer(dict.bot_description)
 
 ### Что умеет бот
-@rt.message(Command(cn.help))
+@rt.message(StateFilter(None), Command(cn.help))
 async def help_handler(message: Message):
     await Utils.delete_old_message([message], 5)
     await message.answer(dict.bot_description, 

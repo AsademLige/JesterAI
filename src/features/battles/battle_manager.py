@@ -86,9 +86,12 @@ class BattleManager():
         )
     
     @classmethod
-    async def gladiators(cls, monsters_repo:IMonstersRepository, monster_count:int = 2):
-        monsters:List[Monster] = await monsters_repo.get_random_monsters_by_tag(monster_count)
-        members:List[BattleUnit] = [await BattleUnit.create(entity) for entity in monsters]
+    async def gladiators(cls, monsters_repo:IMonstersRepository, monster_count:int = 2, 
+                         monster_ids:Optional[List[int]] = None):
+        monsters:Optional[List[Monster]] = await monsters_repo.get_monsters_by_ids(monster_ids) \
+                                                if (monster_ids) else \
+                                                await monsters_repo.get_random_monsters_by_tag(monster_count)
+        members:List[BattleUnit] = [await BattleUnit.create(entity, mode=BattleMode.GLADIATORS) for entity in (monsters or [])]
 
         return cls(
             members = members,
@@ -114,12 +117,17 @@ class BattleManager():
         if (self.__mode == BattleMode.GLADIATORS):
             self.__active_member = self.members[0]
             self.__simulate_mobs()
-            return self.dict.gladiators_introduce(self.members, self.__get_ui_data())
+            introduce:str = self.dict.gladiators_introduce(self.members, self.__get_ui_data())
+            ###Бой может быть подготовлен в боте, а начат в mini app — интро нужно и там, и там
+            self.last_status = introduce
+            return introduce
         
     def start_battle(self, timer:timedelta = timedelta(seconds=30), 
                      add_time_per_turn:timedelta = timedelta(seconds=15)):
         self.__phase = BattlePhases.MOTION
-        self.__round += 1
+        ###В арене ход = один __end_turn, и счётчик ведёт он же
+        if (not self.__mode == BattleMode.GLADIATORS):
+            self.__round += 1
         self.__battle_timer = timer
         self.__add_time_per_turn = add_time_per_turn
         self.battle_started = datetime.now()
@@ -189,6 +197,8 @@ class BattleManager():
         
     def __end_turn(self) -> Tuple[str, BattlePhases, Optional[BattleUnit]]:
         self.__battle_timer += self.__add_time_per_turn
+        if (self.__mode == BattleMode.GLADIATORS):
+            self.__round += 1
         
         opponent:BattleUnit = self.get_opponent()    
 
@@ -221,7 +231,9 @@ class BattleManager():
             self.logger.send_log("battle", logging.INFO, 
                                     f"\nBattle End user LOSE --------------------------------------------------")
             
-            return (turn_result, self.__phase, None)
+            ###На арене победитель — выживший гладиатор, даже если это не active_member
+            return (turn_result, self.__phase, 
+                    opponent if (self.__mode == BattleMode.GLADIATORS) else None)
 
         if (not self.__mode == BattleMode.HUNT):
             turn_result += self.dict.battle_turn_log(self.__active_member, opponent, 
@@ -248,6 +260,7 @@ class BattleManager():
                 f"\n{tp.text_replacement(self.dict.combat_interface, {**self.__get_ui_data(), 'player2_strategy':self.get_opponent().str_status, 'player1_status_change': attack_status, 'player2_status_change':opponent_attack_status}, ignore_missing_keys = True)}" + turn_result
 
         if (self.__mode == BattleMode.GLADIATORS and not self.__phase == BattlePhases.BATTLE_END):
+            turn_result = f"⚔️ <b>Раунд {self.__round}</b>\n\n" + turn_result
             turn_result += tp.text_replacement(f"\n\n{self.dict.gladiators_interface}", {**self.__get_ui_data()})
 
         self.last_status = turn_result

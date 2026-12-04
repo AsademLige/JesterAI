@@ -32,6 +32,18 @@ class GinoMonstersRepository(IMonstersRepository):
             self.logger.send_log("monsters_repo", logging.ERROR, f"get monsters error: {error}")
             return None
         
+    async def get_monsters_by_ids(self, monster_ids:List[int]) -> List[Monster]:
+        try:
+            if (not monster_ids):
+                return []
+            db_monsters:List[MonsterORM] = await MonsterORM.query.\
+                                where(MonsterORM.id.in_(monster_ids)).gino.all()
+            monsters_by_id = {m.id: Monster.model_validate(m) for m in db_monsters}
+            return [monsters_by_id[monster_id] for monster_id in monster_ids if monster_id in monsters_by_id]
+        except Exception as error:
+            self.logger.send_log("monsters_repo", logging.ERROR, f"get monsters by ids error: {error}")
+            return []
+
     async def update_monster_status(self, monster_id:int, args:Dict[str, Any] = {}) -> bool:
         try:
             monster_stats:Optional[MonsterStatsORM] = await MonsterStatsORM.query.\

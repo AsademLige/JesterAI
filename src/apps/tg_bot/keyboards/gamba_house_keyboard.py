@@ -5,6 +5,7 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.types import InlineKeyboardButton
 from core.consts.dictionary import Dictionary
 from core.consts.config import Prefs
+from typing import Optional
 
 prefs = Prefs()
 dict = Dictionary()
@@ -13,20 +14,24 @@ class GambaHouseKeyboard():
     def __init__(self):
         pass
 
-    def gamba_choice(self, user:User) -> InlineKeyboardMarkup:
+    def gamba_choice(self, user:User,
+                     dice_cooldown:Optional[str] = None,
+                     arena_cooldown:Optional[str] = None) -> InlineKeyboardMarkup:
         builder = InlineKeyboardBuilder()
 
         builder.add(InlineKeyboardButton(text="🎰 Треш-лото",
                 callback_data=TrashLotoCF(action="trash_loto_menu",
                                          user_id=user.tg_id).pack()))
         
-        builder.add(InlineKeyboardButton(text="🎲 Кубики",
+        dice_text:str = "🎲 Кубики" + (f" ({dice_cooldown})" if dice_cooldown else "")
+        builder.add(InlineKeyboardButton(text=dice_text,
                 callback_data=DiceGameCF(action="dice_game",
                                          user_id=user.tg_id).pack()))
         
-        # builder.add(InlineKeyboardButton(text="🏟️ Арена",
-        #         callback_data=GladiatorsCF(action="gladiators",
-        #                                  user_id=user.tg_id).pack()))
+        arena_text:str = "🏟️ Арена" + (f" ({arena_cooldown})" if arena_cooldown else "")
+        builder.add(InlineKeyboardButton(text=arena_text,
+                callback_data=GladiatorsCF(action="gladiators",
+                                         user_id=user.tg_id).pack()))
         
         builder.add(InlineKeyboardButton(text=dict.exit,
                 callback_data=GambaChoiceCF(action="exit",

@@ -162,6 +162,7 @@ class BattleUnit():
                  drop:Optional[Tuple[List[BaseItem], int]], 
                  mode:BattleMode):
         self.entity = entity
+        self.__battle_mode = mode
         self.__bet_money = 0
         self.__attack_target = []
         self.__protected_parts = []
@@ -197,9 +198,6 @@ class BattleUnit():
         hits:List[Hit] = opponent.get_hits()
         attack_status:AttackStatus = AttackStatus.NONE
         total_damage:int = 0
-
-        # modifier:float = 0.75 if (self.strategy == UnitStrategy.DEFENSE and self.is_player) else \
-        #             1.25 if (self.strategy == UnitStrategy.AGGRESSIVE) else 1
 
         attack_result:AttackResult = None
 
@@ -285,10 +283,6 @@ class BattleUnit():
             damage:int = random.randint(self.entity.min_damage, self.entity.max_damage) \
                     if (self.is_monster) else random.randint(5, 10)
 
-            # dice = dice + crit_bonus
-            # if (dice + crit_bonus > 20):
-            #     dice = 20
-
             list.append(Hit(part, damage, dice))
         self.__attack_target.clear()
         return list
@@ -327,8 +321,11 @@ class BattleUnit():
         if (self.__strategy == UnitStrategy.AGGRESSIVE or self.__strategy == UnitStrategy.CONTR_STRIKE):
             self.__attack_target.append(random.choice(list(BodyParts)))
         elif (self.__strategy == UnitStrategy.DEFENSE):
-            self.__protected_parts.append(random.choice(list(BodyParts)))
-            self.__protect_dice = random.randint(1, 20)
+            if (self.__battle_mode == BattleMode.GLADIATORS):
+                self.protect_all()
+            else:
+                self.__protected_parts.append(random.choice(list(BodyParts)))
+                self.__protect_dice = random.randint(1, 20)
 
     def bet(self, money:Optional[int]):
         if (money):

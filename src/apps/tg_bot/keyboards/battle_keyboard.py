@@ -19,14 +19,6 @@ class BattleKeyboard():
     def __init__(self):
         pass
     
-    def link_keyboard(self, link:str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
-
-        builder.add(InlineKeyboardButton(text="⚔️", url=link))
-
-        builder.adjust(1) 
-        return builder.as_markup()
-    
     def battle_keyboard(self, user:User, ctrl:BattleManager) -> InlineKeyboardMarkup:
         if (ctrl.mode == BattleMode.GLADIATORS):
             if (ctrl.phase == BattlePhases.PREPARE):
