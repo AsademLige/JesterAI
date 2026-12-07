@@ -1,10 +1,12 @@
 from features.store.data.repository.store_repository import IStoreRepository
 from features.user.data.repository.user_repository import IUserRepository
+from features.achievement.domain.achievement_manager import AchievementManager
+from features.achievement.data.models.achievement_dto import Event, Metric
 from features.items.data.models.store_item_dto import StoreItem
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
 from core.consts.consts import Consts
-from typing import List
+from typing import List, Optional
 import os
 
 class StoreManager:
@@ -33,7 +35,7 @@ class StoreManager:
         self.selected_product = next((p for p in self.products if p.id == product_id), None)
         return self.selected_product
     
-    async def buy_product(self, quantity:int = 1) -> dict:
+    async def buy_product(self, quantity:int = 1, chat_id: Optional[int] = None) -> dict:
         msg:str
         final_price:int = self.selected_product.price
         if (self.selected_product.is_discount_active):
@@ -49,6 +51,8 @@ class StoreManager:
             await self.user_repo.user_item_transaction(self.customer, self.selected_product, quantity) and
             await self.user_repo.update(self.customer, money=self.customer.money - final_price)):
             msg = self.dict.product_buying_thanks(self.customer)
+            await AchievementManager().notify(self.customer, Event.PURCHASE, {Metric.PURCHASE: 1},
+                                              chat_id=chat_id)
         else:
             msg = "Мы где-то наебались, мы где-то обсчитались..."
         

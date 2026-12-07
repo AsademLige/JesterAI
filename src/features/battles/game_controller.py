@@ -2,7 +2,9 @@ from features.battles.data.repository.monsters_repository import IMonstersReposi
 from features.battles.data.models.monster_stats_orm import MonsterStatsORM
 from features.user.data.repository.user_repository import IUserRepository
 from features.battles.battle_manager import BattleManager, BattlePhases
+from features.achievement.domain.achievement_manager import AchievementManager
 from features.battles.battle_unit_entity import BattleUnit
+from features.achievement.data.models.achievement_dto import Event, Metric
 from features.user.data.dtos.user_dto import User
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime, timedelta
@@ -150,11 +152,29 @@ class GameController:
                         battle_log = await self.__hunt_end_log(
                             started_by, battle, status
                         )
+                    elif battle.mode == BattleMode.HUNT:
+                        ###Бой закончился без победителя — значит охотник лёг в лесу
+                        hunter: Optional[BattleUnit] = next(
+                            (unit for unit in battle.members if unit.is_player), None)
+                        if hunter and hunter.is_dead:
+                            await AchievementManager().notify(
+                                started_by, Event.HUNT_END, {Metric.MONSTER_DEATH: 1},
+                                chat_id=self.__battle_chat(battle))
 
                     await self.delete_battle(started_by.tg_id, False)
                 return (status[0] + battle_log, status[1], status[2])
 
             return None
+
+    @staticmethod
+    def __battle_chat(battle: BattleManager) -> Optional[int]:
+        """Чат боя приходит с действием из мини-приложения; там же его и сохраняет API."""
+        chat_id = getattr(battle, "chat_id", None)
+        if chat_id:
+            return chat_id
+
+        data = getattr(battle, "data", None)
+        return data.get("chat_id") if isinstance(data, dict) else None
 
     async def __gladiators_log(
         self,
@@ -188,6 +208,9 @@ class GameController:
                 money=started_by.money + winner.bet_money,
                 gladiators_bet_win=started_by.gladiators_bet_win + winner.bet_money,
             )
+
+        await AchievementManager().notify(started_by, Event.ARENA_END,
+                                          chat_id=self.__battle_chat(battle))
         return ""
 
     async def __hunt_end_log(
@@ -223,6 +246,12 @@ class GameController:
                     if (status[2].inventory)
                     else ""
                 )
+
+                await AchievementManager().notify(started_by, Event.HUNT_END,
+                                                  {Metric.PERFECT_HUNT: 1}
+                                                  if status[2].hp >= status[2].max_hp else None,
+                                                  chat_id=self.__battle_chat(battle))
+
                 return log + (
                     "\n<i>Вы победили бедствие, и оно отступило на время...</i>"
                     if monster.is_boss

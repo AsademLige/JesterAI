@@ -159,11 +159,12 @@ class ApiToBotNotifier:
 
     async def _handle_notification(self, user: User, log_data: dict):
         if (log_data.get("text")):
-            await self._send_message(user, log_data["text"], delete_after=log_data["delete_delay"], private = True)
+            await self._send_message(user, log_data["text"], delete_after=log_data["delete_delay"],
+                                     chat_id=log_data.get("chat_id"))
 
-    async def _send_message(self, user: User, text: str, delete_after: Optional[int] = None, private: bool = False, chat_id: Optional[int] = None):
+    async def _send_message(self, user: User, text: str, delete_after: Optional[int] = None, chat_id: Optional[int] = None):
         try:
-            target = user.tg_id if (private or not chat_id) else chat_id
+            target = chat_id if chat_id else user.tg_id
             message = await self.bot.send_message(
                 target,
                 text,

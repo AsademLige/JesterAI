@@ -5,13 +5,16 @@ from apps.tg_bot.middlewares.registration_middleware import RegistrationMiddlewa
 from core.services.api_to_bot_notifier.api_to_bot_notifier import ApiToBotNotifier
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from apps.tg_bot.providers.scheduler_provider import SchedulerTelegramProvider
+from apps.tg_bot.providers.notification_provider import TelegramNotificationProvider
 from apps.tg_bot.middlewares.captcha_middleware import CaptchaMiddleware
 import apps.tg_bot.handlers.create_sticker_set as create_sticker_set
 import apps.tg_bot.handlers.edit_sticker_set as edit_sticker_set
 from core.services.apscheduler.scheduler_main import Scheduler
 from core.services.data_base.db_model import on_startup
+from features.achievement.domain.achievement_manager import AchievementManager
 import apps.tg_bot.handlers.interactive as interactive
 import apps.tg_bot.handlers.bestiary as bestiary
+import apps.tg_bot.handlers.achievements as achievements
 import apps.tg_bot.handlers.newspaper as newspaper
 import apps.tg_bot.handlers.gamba_house as gamba_house
 import apps.tg_bot.handlers.send_media as send_media
@@ -52,6 +55,7 @@ async def main():
                       send_media.rt,
                       interactive.rt,
                       bestiary.rt,
+                      achievements.rt,
                       newspaper.rt,
                       gamba_house.rt,
                       captcha.rt,
@@ -67,6 +71,8 @@ async def main():
     dp.message.outer_middleware(RegistrationMiddleware())
     dp.message.outer_middleware(CaptchaMiddleware())
     await on_startup(dp)
+    AchievementManager().bind_notifier(TelegramNotificationProvider(bot))
+    await AchievementManager().sync_catalog()
     dp['api_to_bot_notifier'] = api_to_bot_notifier
     await dict.init()
     asyncio.create_task(api_to_bot_notifier.redis_listener())

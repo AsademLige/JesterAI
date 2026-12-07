@@ -1,5 +1,7 @@
 from features.gamba_house.data.repository.gino_winners_log_repository import GinoWinnersLogRepository
 from features.user.data.repository.gino_user_repository import GinoUserRepository
+from features.achievement.domain.achievement_manager import AchievementManager
+from features.achievement.data.models.achievement_dto import Event
 from src.core.providers.random_provider import IRandomProvider
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
@@ -41,6 +43,8 @@ class DiceGameManager:
         else:
             await self.user_repo.update(user, dice_games=user.dice_games + 1,
                                         last_dice_play=datetime.now())
+
+        await AchievementManager().notify(user, Event.DICE_END, chat_id=chat_id)
 
         msg:str
 

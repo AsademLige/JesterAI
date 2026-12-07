@@ -1,25 +1,18 @@
 #!/usr/bin/env python3
-"""Дев-стенд: статика mini app и API с одного origin, поэтому CORS не участвует.
-
-Отвечает за:
-  /.env      — API_URL = публичный origin этого же туннеля;
-  HTML       — туда же вставляется window.API_URL, потому что бесплатные туннели
-               подменяют ответные запросы фронтенда своей страницей-предупреждением,
-               и fetch('/.env') до конфигурации не доходит;
-  /api/...   — прокси в контейнер api;
-  остальное  — файлы из DOCROOT, а если файла нет — прокси в api.
-"""
+"""Дев-стенд: две мини-игры и API через один туннель без изменения фронтендов."""
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 import os
 
 DOCROOT = os.environ.get("DOCROOT", "/app")
 API_URL = os.environ.get("API_URL", "http://api:8000").rstrip("/")
 PORT = int(os.environ.get("PORT", "5173"))
-API_PATH_PREFIX = os.environ.get("API_PATH_PREFIX", "/api")
+API_PATH_PREFIX = os.environ.get("API_PATH_PREFIX", "/api").rstrip("/")
+APP_PATHS = ("/gladiators", "/hunting")
 HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailers", "transfer-encoding", "upgrade", "content-length",
@@ -64,63 +57,98 @@ class DevHandler(SimpleHTTPRequestHandler):
                  ("http" if plain_host in ("localhost", "127.0.0.1") else "https")
         return f"{scheme}://{host}"
 
+    @property
+    def public_api_url(self) -> str:
+        return self.public_origin + API_PATH_PREFIX
+
     def route(self, write_body: bool):
-        path = self.path.split("?", 1)[0]
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
 
-        if path == "/.env":
-            return self.send_env()
-
-        if path.startswith(API_PATH_PREFIX) or not self.static_file(path):
+        if path == API_PATH_PREFIX or path.startswith(API_PATH_PREFIX + "/"):
             return self.proxy_to_api(write_body)
 
         if write_body:
             return self.send_error(405, "Method Not Allowed")
 
-        if self.command == "HEAD":
-            return super().do_HEAD()
+        if path == "/.env":
+            return self.send_env()
 
-        origin = self.public_origin
-        if origin and self.stamped_html(path, origin) is not None:
+        if path == "/" or path in APP_PATHS:
+            location = "/gladiators/" if path == "/" else path + "/"
+            return self.redirect(location, parsed.query)
+
+        local = self.static_file(path)
+        if local is None:
+            return self.send_error(404, "File not found")
+
+        if Path(self.translate_path(path)).is_dir() and not path.endswith("/"):
+            return self.redirect(path + "/", parsed.query)
+
+        if self.stamped_html(local):
             return
 
+        if self.command == "HEAD":
+            return super().do_HEAD()
         return super().do_GET()
 
+    def redirect(self, path: str, query: str):
+        location = path + ("?" + query if query else "")
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def static_file(self, path: str):
-        local = Path(self.translate_path(path))
+        if not any(path.startswith(app + "/") for app in APP_PATHS):
+            return None
+        if any(part.startswith(".") for part in urllib.parse.unquote(path).split("/")):
+            return None
+        local = Path(self.translate_path(path)).resolve()
         if local.is_dir():
-            local = local / "index.html"
+            local = (local / "index.html").resolve()
+        try:
+            relative = local.relative_to(Path(DOCROOT).resolve())
+        except ValueError:
+            return None
+        if any(part.startswith(".") for part in relative.parts):
+            return None
         return local if local.is_file() else None
 
-    def stamped_html(self, path: str, origin: str):
-        """Отдаёт HTML с уже проставленным origin: запрос /.env из WebView ненадёжен."""
-        local = self.static_file(path)
-        if local is None or local.suffix.lower() not in (".html", ".htm"):
-            return None
+    def stamped_html(self, local: Path):
+        if local.suffix.lower() not in (".html", ".htm"):
+            return False
         body = local.read_bytes()
         marker = b"<head>"
         if marker not in body:
-            return None
-        script = f'<script>window.API_URL={json.dumps(origin)};</script>'.encode("utf-8")
+            return False
+        api_url = json.dumps(self.public_api_url).replace("<", "\\u003c")
+        script = f'<script>window.API_URL=window.BATTLE_API_URL={api_url};</script>'.encode("utf-8")
         body = body.replace(marker, marker + script, 1)
         self.send_response(200)
-        self.send_header("Content-Type", self.guess_type(str(local))[0] or "text/html; charset=utf-8")
+        self.send_header("Content-Type", self.guess_type(str(local)) or "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
-        return body
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        return True
 
     def send_env(self):
-        body = f"API_URL={self.public_origin}\n".encode("utf-8")
+        body = f"API_URL={self.public_api_url}\nBATTLE_API_URL={self.public_api_url}\n".encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def proxy_to_api(self, write_body: bool):
-        target = API_URL + self.path[len(API_PATH_PREFIX):] if self.path.startswith(API_PATH_PREFIX) else API_URL + self.path
+        path = self.path[len(API_PATH_PREFIX):]
+        if not path.startswith("/"):
+            path = "/" + path
+        target = API_URL + path
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) if write_body else None
 
         request = urllib.request.Request(target, data=body, method=self.command)
@@ -134,7 +162,7 @@ class DevHandler(SimpleHTTPRequestHandler):
         except urllib.error.HTTPError as error:
             self.forward(error.code, error.headers, error.read())
         except Exception as error:
-            payload = f'{{"detail":"dev proxy: api unreachable: {error}"}}'.encode("utf-8")
+            payload = json.dumps({"detail": f"dev proxy: api unreachable: {error}"}).encode("utf-8")
             self.send_response(502)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
@@ -147,7 +175,8 @@ class DevHandler(SimpleHTTPRequestHandler):
         for header, value in headers.items():
             if header.lower() not in HOP_BY_HOP:
                 self.send_header(header, value)
-        self.send_header("Content-Length", str(len(payload)))
+        content_length = headers.get("Content-Length", "0") if self.command == "HEAD" else str(len(payload))
+        self.send_header("Content-Length", content_length)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(payload)

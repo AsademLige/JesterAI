@@ -8,6 +8,8 @@ from features.gamba_house.data.repository.gino_winners_log_repository import Gin
 from features.newspaper.data.repository.gino_newspaper_repository import GinoNewspaperRepository
 from features.items.data.models.store_item_dto import StoreItem
 from core.services.newspaper.humor_provider import HumorProvider
+from features.achievement.domain.achievement_manager import AchievementManager
+from features.achievement.data.models.achievement_dto import Event, Metric
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
 from core.utils.app_herald import AppHerald
@@ -102,6 +104,8 @@ class GlobalJobs():
                 fish_weight = fish.get("weight_kg")
                 if fish_winner is not None:
                     await self.user_repo.update(fish_winner, money=fish_winner.money + NEWSPAPER_FISH_REWARD)
+                    await AchievementManager().notify(fish_winner, Event.NEWSPAPER,
+                                                      {Metric.NEWSPAPER_FEATURED: 1})
 
             # Охота: сколько монстров убито всеми игроками + лучший охотник (глобально)
             monster_stats = await battle_repo.get_week_monster_kills(cutoff_ts)
@@ -111,6 +115,8 @@ class GlobalJobs():
                 monster_killer = await self.user_repo.get_user(tg_id=monster_stats["top"]["tg_id"])
                 if monster_killer is not None:
                     await self.user_repo.update(monster_killer, money=monster_killer.money + NEWSPAPER_MONSTER_REWARD)
+                    await AchievementManager().notify(monster_killer, Event.NEWSPAPER,
+                                                      {Metric.NEWSPAPER_FEATURED: 1})
 
             monster_name: Optional[str] = None
             monster_names = monster_stats["monster_names"]
@@ -210,6 +216,9 @@ class GlobalJobs():
                 await self.user_repo.update(sorted_users[draw_winner_index],
                                        last_daily_draw_winner = True,
                                        length = sorted_users[draw_winner_index].length + length_change)
+
+                await AchievementManager().notify(sorted_users[draw_winner_index], Event.DRAW,
+                                                  {Metric.DRAW_WIN: 1}, chat_id=settings.chat_id)
                 
                 if (last_winner is not None):
                     await self.user_repo.update(last_winner, last_daily_draw_winner = False)

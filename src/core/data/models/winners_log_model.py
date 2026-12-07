@@ -13,6 +13,7 @@ class WinnersLog(BaseModel):
     ### 3 - trash_loto_consolation
     ### 4 - dice_game_minor_win
     ### 5 - dice_game_major_win
+    ### 10 - achievement_reward (награда за получение достижения)
     event_type = sa.Column(sa.Integer)
 
     money = sa.Column(sa.Integer)

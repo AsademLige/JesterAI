@@ -8,6 +8,7 @@ from features.items.data.models.inventory_item_dto import InventoryItem
 from core.consts.dictionary import Dictionary, group_inventory_items
 from apps.tg_bot.keyboards.callback_fabrics import InventoryCF
 from features.user.domain.user_manager import UserManager
+from features.achievement.domain.achievement_manager import AchievementManager
 from features.user.data.dtos.user_dto import User
 from aiogram.types import Message, CallbackQuery
 from aiogram.filters import Command, StateFilter
@@ -50,7 +51,7 @@ async def pencil_change(message: Message, state: FSMContext):
 
     user: User = await repository.get_user(message.from_user.id)
 
-    result = await user_mr.pencil_change(user)
+    result = await user_mr.pencil_change(user, chat_id=message.chat.id)
     msg = result["error"] if ('error' in result) else result["msg"]
 
     await bot.send_message(message.chat.id, msg, parse_mode=ParseMode.HTML)
@@ -75,7 +76,8 @@ async def user_information(message: Message,
     restore_at = timer.get("restore_at") if timer else None
 
     result = await user_mr.get_menu(user, message.chat.id, 
-                                    datetime.fromtimestamp(restore_at) if restore_at else None)
+                                    datetime.fromtimestamp(restore_at) if restore_at else None,
+                                    achievements=await AchievementManager().summary(user))
 
     answer = await bot.send_message(message.chat.id, result["msg"],
                          reply_markup=interactive_kb.user_information_buttons(user),
@@ -169,7 +171,8 @@ async def on_item_use_myself(callback: CallbackQuery, callback_data: InventoryCF
         return
 
     item:InventoryItem = state_data["item"]
-    use_status:str = await items_mg.use_item(user, item, quantity=callback_data.quantity)
+    use_status:str = await items_mg.use_item(user, item, quantity=callback_data.quantity,
+                                             chat_id=callback.message.chat.id)
     
     if (use_status):
         await callback.message.delete()
@@ -204,7 +207,8 @@ async def on_item_target_selected(callback: CallbackQuery, callback_data: Invent
     
     target: User = await repository.get_user(id=callback_data.item_id)
     item:InventoryItem = state_data["item"]
-    use_status:str = await items_mg.use_item(user, item, target, quantity=callback_data.quantity)
+    use_status:str = await items_mg.use_item(user, item, target, quantity=callback_data.quantity,
+                                             chat_id=callback.message.chat.id)
 
     if (use_status):
         await callback.message.delete()

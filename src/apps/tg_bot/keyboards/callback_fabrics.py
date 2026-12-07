@@ -66,3 +66,8 @@ class BestiaryCF(CallbackData, prefix="fab_bestiary"):
     action: str
     kind: Optional[str] = None
     user_id: Optional[int] = None
+
+class AchievementCF(CallbackData, prefix="fab_achievement"):
+    action: str
+    kind: Optional[str] = None
+    user_id: Optional[int] = None

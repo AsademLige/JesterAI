@@ -247,7 +247,7 @@ async def gladiators(callback: CallbackQuery, callback_data: GladiatorsCF,
         except:
             pass
         link_message = await send_gladiators_link(message.chat.id, bot_name)
-        await Utils.delete_old_message([link_message], 10)
+        await Utils.delete_old_message([link_message], 30)
         return
 
     if (battle and battle.mode == BattleMode.GLADIATORS and battle.phase == BattlePhases.PREPARE):
@@ -334,6 +334,13 @@ async def gladiators_bet(callback: CallbackQuery, callback_data: GladiatorsCF,
                 f"\n\n🎯 Ставка {callback_data.bet}💰 на {gladiator.utf8_icon} " + \
                 f"<code>{gladiator.entity.name}</code> принята!" + \
                 f"\n⚔️ <a href='{link}'>Теперь на арену!</a>",
+            link_preview_options=LinkPreviewOptions(
+                is_disabled=False,
+                url=link,
+                prefer_large_media=True,
+            ),
             parse_mode=ParseMode.HTML)
+
+        await Utils.delete_old_message([callback.message], 20)
     except:
         pass

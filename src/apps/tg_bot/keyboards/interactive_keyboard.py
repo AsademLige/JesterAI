@@ -1,5 +1,5 @@
 from features.user.data.repository.gino_user_repository import GinoUserRepository
-from apps.tg_bot.keyboards.callback_fabrics import BestiaryCF, DiceGameCF, InventoryCF
+from apps.tg_bot.keyboards.callback_fabrics import AchievementCF, BestiaryCF, DiceGameCF, InventoryCF
 from features.items.data.models.inventory_item_dto import InventoryItem
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from features.items.items_manager import ItemsManager, get_item_sell_price
@@ -28,6 +28,9 @@ class InteractiveKeyboard():
         builder.add(InlineKeyboardButton(text="📖 Коллекции",
                 callback_data=BestiaryCF(action="open", 
                                          user_id=user.tg_id).pack()))
+        builder.add(InlineKeyboardButton(text="🏅 Достижения",
+                callback_data=AchievementCF(action="open",
+                                            user_id=user.tg_id).pack()))
         builder.add(InlineKeyboardButton(text=dict.exit,
                 callback_data=InventoryCF(action="me_close", 
                                           user_id=user.tg_id).pack()))

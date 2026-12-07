@@ -24,55 +24,62 @@ if [ "$1" = "stop" ] || [ "$1" = "down" ]; then
     exit 0
 fi
 
-echo "🚀 Запуск локального стенда Jester TMA..."
+if [ "$1" != "watch" ]; then
+    echo "Запуск локального стенда Jester TMA..."
 
-compose down > /dev/null 2>&1
-
-compose up -d --build --remove-orphans
-
-echo
-echo "⏳ Ожидание Tunnel..."
-
-FRONTEND_URL=""
-ENVSYNC_URL=""
-
-for i in {1..60}; do
-
-    if [ -z "$FRONTEND_URL" ] && [ -f "frontend_url.txt" ]; then
-        FRONTEND_URL=$(cat frontend_url.txt | head -n 1)
-    fi
-
-    if [ -f "src/core/services/mini_app_gladiators/.env" ]; then
-        ENVSYNC_URL=$(sed -n 's/^API_URL=//p' src/core/services/mini_app_gladiators/.env | head -n 1)
-    fi
-
-    if [ -n "$FRONTEND_URL" ] && [ "$ENVSYNC_URL" = "$FRONTEND_URL" ]; then
-        break
-    fi
-
-    printf "."
-    sleep 1
-done
-
-echo
-echo "--------------------------------------------------"
-
-if [ -n "$FRONTEND_URL" ]; then
-    echo "✅ Mini app + API (один origin, CORS не нужен):"
-    echo "   $FRONTEND_URL"
-    echo
-    echo "   API через тот же туннель: $FRONTEND_URL/api/gladiators"
-    if [ "$ENVSYNC_URL" = "$FRONTEND_URL" ]; then
-        echo "   .env гладиаторов синхронизирован: API_URL=$ENVSYNC_URL"
-    else
-        echo "   ⚠️ .env гладиаторов отстал: API_URL=${ENVSYNC_URL:-<пусто>} — ждёт env-sync"
-    fi
-    echo
-    echo "   Не забыть обновить Web App URL в @BotFather на $FRONTEND_URL"
-else
-    echo "❌ Frontend tunnel не найден"
+    compose down > /dev/null 2>&1 || exit $?
+    : > frontend_url.txt
+    compose up -d --build --remove-orphans || exit $?
 fi
 
-echo "--------------------------------------------------"
-echo "Локально без туннеля: http://localhost:5175 (?debug=1 — бои на моках)"
-echo "Выход: ./dev.sh stop"
+print_links() {
+    local url="$1"
+    echo
+    echo "--------------------------------------------------"
+    echo "telegram app's и API:"
+    echo "   Гладиаторы: $url/gladiators/"
+    echo "   Охота:      $url/hunting/"
+    echo
+    echo "   API гладиаторов: $url/api/gladiators"
+    echo "   API охоты:       $url/api/battle"
+    echo
+    echo "   В @BotFather обновите адреса мини-приложений дев-бота:"
+    echo "   gladiators -> $url/gladiators/"
+    echo "   hunting    -> $url/hunting/"
+    echo "--------------------------------------------------"
+}
+
+echo "Локально:"
+echo "   http://localhost:5175/gladiators/?debug=1"
+echo "   http://localhost:5175/hunting/?debug=1"
+echo "Ожидание адреса туннеля; при переподключении ссылки обновятся автоматически."
+echo "Ctrl+C завершает только наблюдение; остановка стенда: ./dev.sh stop"
+trap 'echo; echo "Наблюдение остановлено; контейнеры продолжают работать."; exit 0' INT
+trap 'exit 0' TERM
+
+last_url=""
+while true; do
+    current_url=""
+    if [ -f "frontend_url.txt" ]; then
+        while IFS= read -r line; do
+            line=${line%$'\r'}
+            if [[ "$line" =~ ^https://[a-zA-Z0-9.-]+\.free\.pinggy\.net$ ]]; then
+                current_url="$line"
+            fi
+        done < frontend_url.txt
+    fi
+
+    if [ "$current_url" != "$last_url" ]; then
+        if [ -n "$current_url" ]; then
+            if [ -n "$last_url" ]; then
+                echo "Адрес туннеля изменился; предыдущие ссылки больше не актуальны."
+            fi
+            print_links "$current_url"
+        else
+            echo "Туннель отключён; предыдущие ссылки больше не актуальны. Ожидание переподключения..."
+        fi
+        last_url="$current_url"
+    fi
+
+    sleep 1
+done

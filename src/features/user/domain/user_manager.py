@@ -2,11 +2,13 @@
 from features.game_engine.data.repository.bot_settings_repository import IBotSettingsRepository
 from features.user.data.repository.user_repository import IUserRepository
 from features.game_engine.data.models.bot_settings_dto import BotSettings
+from features.achievement.domain.achievement_manager import AchievementManager
+from features.achievement.data.models.achievement_dto import Event, Metric
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
 from datetime import datetime, timedelta
 from core.utils.utils import Utils
-from typing import Optional
+from typing import Optional, Tuple
 import random
 import math
 
@@ -17,7 +19,7 @@ class UserManager:
         self.settings_repo = settings_repo
         self.repo = repo
 
-    async def pencil_change(self, user:User):
+    async def pencil_change(self, user:User, chat_id: Optional[int] = None):
         delta:timedelta = Utils.get_time_delta(user.last_length_check)
         if math.floor(delta.total_seconds() / 3600) < 0:
             return {"error": self.dictionary.timer_message(user, Utils.timedelta_to_hhmm(delta))}
@@ -28,14 +30,17 @@ class UserManager:
         if (await self.repo.get_place_in_top_by_member(user.tg_id) > 3):
             length_from_behind = random.choice([0, 1])
 
-        ###Нужно будет заменить args
         if (await self.repo.update(user, length=user.length + length_change + length_from_behind, 
                                    last_length_check=datetime.now())):
+            await AchievementManager().notify(user, Event.PENCIL,
+                                              {Metric.PENCIL_FAIL: 1} if length_change < 0 else None,
+                                              chat_id=chat_id)
             return {"msg": self.dictionary.length_change(user.tg_name, length_change), "length_change":length_change}
         else:
             return {"error": "что-то пошло не по плану..."}
         
-    async def get_menu(self, user:User, chat_id:int, energy_restore_time:Optional[datetime] = None):
+    async def get_menu(self, user:User, chat_id:int, energy_restore_time:Optional[datetime] = None,
+                       achievements:Optional[Tuple[int, int]] = None):
         place_in_top:int = await self.repo.get_place_in_top_by_member(user.tg_id)
         settings:BotSettings = await self.settings_repo.get_settings(chat_id)
         
@@ -63,7 +68,8 @@ class UserManager:
                                          time_to_pencil, 
                                          time_to_dice,
                                          max_energy=settings.max_users_energy,
-                                         time_to_energy_restore=time_to_energy_restore)
+                                         time_to_energy_restore=time_to_energy_restore,
+                                         achievements=achievements)
         }
     
     async def is_admin(self, tg_id:int) -> bool:

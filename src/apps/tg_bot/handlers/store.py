@@ -46,12 +46,12 @@ async def store(callback_query: CallbackQuery, state: FSMContext):
     await message.delete()
 
     photo = FSInputFile(result["photo_path"])
-    answer = await bot.send_photo(user.chat_id, photo, caption=dict.store_description(store_mr.products, user),
+    answer = await bot.send_photo(message.chat.id, photo, caption=dict.store_description(store_mr.products, user),
                                   reply_markup = store_kb.store_products(store_mr.products, user),
                                   parse_mode=ParseMode.HTML)
     
     if (await Utils.delete_old_message([answer], 60)):
-        answer = await bot.send_message(user.chat_id, dict.store_exit(user),
+        answer = await bot.send_message(message.chat.id, dict.store_exit(user),
                                         parse_mode=ParseMode.HTML)
         await Utils.delete_old_message([answer], 5)
         store_mr.closeStore()
@@ -90,9 +90,9 @@ async def buy_product(callback: CallbackQuery, callback_data: StoreCF, state: FS
 
     await callback.message.delete()
 
-    result = await store_mr.buy_product(callback_data.quantity)
+    result = await store_mr.buy_product(callback_data.quantity, chat_id=callback.message.chat.id)
 
-    answer = await bot.send_message(store_mr.customer.chat_id, result["msg"],
+    answer = await bot.send_message(callback.message.chat.id, result["msg"],
                                         reply_markup= store_kb.buy_more(),
                                         parse_mode=ParseMode.HTML)
     store_mr.closeStore()
@@ -125,7 +125,7 @@ async def exit_store(callback: CallbackQuery, callback_data: StoreCF, state: FSM
         answer:Message = None
 
         await callback.message.delete()
-        answer = await bot.send_message(user.chat_id, dict.store_exit(user),
+        answer = await bot.send_message(callback.message.chat.id, dict.store_exit(user),
                                         parse_mode=ParseMode.HTML)
         store_mr.closeStore()
 

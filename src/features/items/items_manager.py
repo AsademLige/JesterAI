@@ -1,3 +1,5 @@
+from features.achievement.domain.achievement_manager import AchievementManager
+from features.achievement.data.models.achievement_dto import Event, Metric
 from features.user.data.repository.user_repository import IUserRepository
 from features.items.data.models.inventory_item_dto import InventoryItem
 from core.utils.text_processing import TextProcessing as tp
@@ -55,17 +57,19 @@ class ItemsManager():
         self.dict = Dictionary()
         self.prefs = Prefs()
 
-    async def use_item(self, user: User, item: InventoryItem, 
-                       target:Optional[User] = None, quantity:int = 1) -> Optional[str]:
+    async def use_item(self, user: User, item: InventoryItem,
+                       target:Optional[User] = None, quantity:int = 1,
+                       chat_id: Optional[int] = None) -> Optional[str]:
         action = json.loads(item.action)
         effects = action[ItemActions.effects.name]
         user_link:str = self.dict.get_user_link(user.tg_name, user.tg_id)
         target_link:str = self.dict.get_user_link(target.tg_name, target.tg_id) if target else ""
         usage_result:str = ""
+        harmful_hit:bool = False
 
         if (ItemActions.subtract_length.name in effects):
                 length:int = Utils.try_parse_int(effects[ItemActions.subtract_length.name]) * quantity
-                await self.length_change_effect(user, target if target else user, item, length, quantity)
+                harmful_hit = await self.length_change_effect(user, target if target else user, item, length, quantity)
                 args = {"user_link1":user_link,
                         "user_link2":target_link,
                         "item_title":f"<code>{item.title}</code>",
@@ -115,6 +119,7 @@ class ItemsManager():
 
         if (ItemActions.steal_item.name in effects):
             steal_item = await self.steal_item(user, target, item)
+            harmful_hit = harmful_hit or bool(steal_item)
             if (steal_item):
                 args = {"user_link1":user_link,
                     "user_link2":target_link,
@@ -126,7 +131,9 @@ class ItemsManager():
 
         if (ItemActions.steal_money.name in effects):
             steal_count = Utils.try_parse_int(effects[ItemActions.steal_money.name]) * quantity
-            if (await self.steal_money(user, target, item, steal_count)):
+            stolen:bool = await self.steal_money(user, target, item, steal_count)
+            harmful_hit = harmful_hit or stolen
+            if (stolen):
                 args = {"user_link1":user_link,
                     "user_link2":target_link,
                     "item_title":f"<code>{item.title}</code>",
@@ -142,24 +149,15 @@ class ItemsManager():
             from apps.tg_bot.handlers.interactive import marked_users
             marked_users[target.tg_id if target else user.tg_id] = (datetime.now(), datetime.now())
             await self.user_repo.user_item_transaction(user, item, -1)
+            harmful_hit = True
             usage_result += f"🦠 {user_link} вешает метку на {target_link if target_link else user_link}"
         
+        await AchievementManager().notify(user, Event.ITEM_USED,
+                                          {Metric.HARMFUL_ITEM_ON_TARGET: 1}
+                                          if (harmful_hit and target and target.id != user.id) else None,
+                                          chat_id=chat_id)
+
         return usage_result
-
-    # async def use_heal_item(self, user: User, item: InventoryItem, 
-    #                    target:BattleUnit) -> Optional[Tuple[str, int]]:
-    #     action = json.loads(item.action)
-    #     effects = action[ItemActions.effects.name]
-    #     usage_result:str = ""
-
-    #     if (item.quantity > 0 and ItemActions.heal.name in effects and
-    #         await self.heal_effect(user, target, item, effects[ItemActions.heal.name])):
-    #         usage_result += f'💊 Предмет <code>"{item.title}"</code> восстановил вам <b>{effects[ItemActions.heal.name]}HP</b>'
-
-    #     if (usage_result):
-    #         return (usage_result, effects[ItemActions.heal.name])
-    #     else:
-    #         return None
         
     def effects_description(self, item:InventoryItem) -> str: 
         #TODO:Перенести в модель

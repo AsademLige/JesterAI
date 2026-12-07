@@ -1,5 +1,7 @@
 from features.battles.battle_unit_entity import BattleUnit, BodyParts, AttackResult
 from features.bestiary.data.models.bestiary_dto import BestiaryEntry, BestiaryKind
+from features.achievement.data.models.achievement_dto import (AchievementDef, AchievementKind,
+                                                              AchievementState, Metric)
 from features.items.data.models.inventory_item_dto import InventoryItem
 from features.items.data.models.store_item_dto import StoreItem
 from features.items.data.models.base_item_dto import BaseItem
@@ -23,6 +25,14 @@ BESTIARY_SECTIONS = (
     (BestiaryKind.monster, "👹", "Монстры"),
     (BestiaryKind.fish, "🐟", "Рыба"),
     (BestiaryKind.item, "🎒", "Предметы"),
+)
+
+ACHIEVEMENT_SECTIONS = (
+    (AchievementKind.bestiary, "📚", "Бестиарий"),
+    (AchievementKind.fishing, "🎣", "Рыбалка"),
+    (AchievementKind.hunting, "🏹", "Охота"),
+    (AchievementKind.pencil, "📏", "Стержень"),
+    (AchievementKind.unique, "⭐", "Особые"),
 )
 
 # Лимит подписи к фото в Telegram (газета уходит как caption к картинке)
@@ -196,6 +206,17 @@ class Dictionary():
     __bestiary_section:str = "<blockquote>{{icon}} {{title}} · {{found}} из {{total}}</blockquote>\n{{entries}}"
 
     __bestiary_empty:str = "<i>Ни одной записи — самое время выбраться на охоту.</i>"
+
+    __achievements_menu:str = "<blockquote>🏅 Достижения {{user_link}}: {{earned}} из {{total}}</blockquote>\n{{sections}}"
+
+    __achievements_section:str = "<blockquote>{{icon}} {{title}}: {{earned}} из {{total}}</blockquote>\n{{entries}}"
+
+    __achievements_empty:str = "<i>Ни одного достижения. Полученные здесь не сгорают — заглядывай после охоты.</i>"
+
+    # Условие «сделать один раз» нельзя показать прогрессом — остаётся ждать самого случая.
+    __achievement_instant:str = "?"
+
+    __achievement_unlock:str = "<blockquote>🏅 {{user_link}}, {{header}}!</blockquote>\n{{achievements}}\nНаграда: {{reward}}"
 
     select_target:str = "🎁 Кто получит твой подарок?"
 
@@ -534,7 +555,7 @@ class Dictionary():
 
     __newspaper_no_fish:List[str] = [
         "🎣 <b>Рыбак недели</b>\nНа этой неделе рыба ушла в отпуск — ни одного хвоста на всю округу. Удочки сохнут, рыбаки грустят.",
-        "🐟 <b>Тишь да глад</b>\nНи одной поимки за неделю. Водоём хранит молчание, а рыба — девственность рекордов.",
+        "🐟 <b>Тишь да гладь</b>\nНи одной поимки за неделю. Водоём хранит молчание, а рыба — девственность рекордов.",
     ]
 
     __newspaper_spender:List[str] = [
@@ -855,7 +876,8 @@ class Dictionary():
         }) 
 
     def user_information(self, user:User, place_in_top:int, time_to_pencil:str = "Готов", 
-                         time_to_dice:str = "Готов", max_energy:int = 5, time_to_energy_restore:str="") -> str:
+                         time_to_dice:str = "Готов", max_energy:int = 5, time_to_energy_restore:str="",
+                         achievements:Optional[Tuple[int, int]] = None) -> str:
         return tp.text_replacement(self.__user_information,
                                    {**self.random_member(),
                                     "user_link" : self.get_user_link(user.tg_name, user.tg_id),
@@ -863,14 +885,14 @@ class Dictionary():
                                     "energy": f"{Utils.progress_bar(user.energy, max_energy)}",
                                     "time_to_energy_restore": time_to_energy_restore,
                                     "medal": self.get_medal_emoji(place_in_top),
-                                    "user_stats": self.generate_user_stats(user),
+                                    "user_stats": self.generate_user_stats(user, achievements),
                                     "place_in_top": place_in_top,
                                     "custom_title" : hcode(f'[{user.custom_title}]') if user.custom_title is not None else '',
                                     "length":self.length_wrapper(user.length, False),
                                     "time_to_pencil" : time_to_pencil,
                                     "time_to_dice" : time_to_dice})
     
-    def generate_user_stats(self, user:User) -> str:
+    def generate_user_stats(self, user:User, achievements:Optional[Tuple[int, int]] = None) -> str:
         stats_str:str = ""
 
         stats_str += f"🎰 Всего спинов\джекпотов: <b>{user.trash_loto_spins} \ {user.trash_loto_jackpots}</b>\n"
@@ -879,6 +901,9 @@ class Dictionary():
         stats_str += f"🏟 Всадил/выиграл на арене: <b>{user.gladiators_bet} \ {user.gladiators_bet_win}</b>\n"
         stats_str += f"🏹 Уничтожил чудовищ: <b>{user.good_hunting_count}</b>\n"
         stats_str += f"🎣 Поймал рыбы: <b>{user.fish_caught_count}</b><code>({round(user.fish_caught_weight, 2)}kg.)</code>\n"
+
+        if achievements and achievements[1]:
+            stats_str += f"🏅 Достижения: <b>{achievements[0]} из {achievements[1]}</b>\n"
 
         return stats_str
     
@@ -965,6 +990,82 @@ class Dictionary():
             **self.random_member(),
         }, recursive_parse_args = True)
     
+    def achievements_menu(self, user:User, states:List[AchievementState]) -> str:
+        lines:str = ""
+        for kind, icon, title in ACHIEVEMENT_SECTIONS:
+            group = [state for state in states if state.definition.kind == kind]
+            if not group: continue
+            earned = sum(1 for state in group if state.granted)
+            lines += f"{icon} <b>{title}:</b> {earned} из {len(group)}\n"
+
+        return tp.text_replacement(self.__achievements_menu, {
+            "earned": sum(1 for state in states if state.granted),
+            "total": len(states),
+            "sections": lines or self.__achievements_empty,
+            "user_link": self.get_user_link(user.tg_name, user.tg_id),
+            **self.random_member(),
+        }, recursive_parse_args = True)
+
+    def achievements_section(self, kind:str, states:List[AchievementState]) -> str:
+        icon, title = next(((section_icon, section_title) for section_kind, section_icon, section_title
+                            in ACHIEVEMENT_SECTIONS if section_kind == kind), ("🏅", "Достижения"))
+        group = [state for state in states if state.definition.kind == kind]
+
+        lines:str = ""
+        for state in group:
+            definition = state.definition
+            if state.granted:
+                mark = "✔"
+            elif Metric.is_instant(definition.metric):
+                mark = f"<i>({self.__achievement_instant})</i>"
+            else:
+                mark = f"<i>({self.achievement_progress(state)})</i>"
+            lines += (f"{definition.icon} <b>{definition.title}</b> {mark}\n"
+                      f"<i>{definition.hint}</i>\n")
+
+        return tp.text_replacement(self.__achievements_section, {
+            "icon": icon,
+            "title": title,
+            "earned": sum(1 for state in group if state.granted),
+            "total": len(group),
+            "entries": lines or self.__achievements_empty,
+            **self.random_member(),
+        }, recursive_parse_args = True)
+
+    def achievements_unlocked(self, user:User, unlocked:List[AchievementDef]) -> str:
+        lines = "\n".join(f"{a.icon} <b>{a.title}</b>" for a in unlocked)
+
+        money:int = sum(a.reward.money for a in unlocked)
+        energy:int = sum(a.reward.energy for a in unlocked)
+        length:int = sum(a.reward.length for a in unlocked)
+        parts:List[str] = []
+        if money: parts.append(self.money_wrapper(money))
+        if length: parts.append(self.length_wrapper(length))
+        if energy: parts.append(hbold(f"+{energy}⚡"))
+
+        return tp.text_replacement(self.__achievement_unlock, {
+            "user_link": self.get_user_link(user.tg_name, user.tg_id),
+            "header": "новое достижение" if len(unlocked) == 1 else "новые достижения",
+            "achievements": lines,
+            "reward": ", ".join(parts) or "только слава",
+        })
+
+    @staticmethod
+    def achievement_unit(metric:str) -> str:
+        """Как подписывать число метрики: проценты и килограммы не выглядят счётчиками."""
+        if metric.endswith(".pct"): return "%"
+        if metric == Metric.FISH_WEIGHT: return " кг"
+        return ""
+
+    @staticmethod
+    def __trim_number(value:float) -> str:
+        return str(int(value)) if abs(value - int(value)) < 0.01 else f"{value:.1f}"
+
+    def achievement_progress(self, state:AchievementState) -> str:
+        unit = self.achievement_unit(state.definition.metric)
+        return (f"{self.__trim_number(state.value)}{unit} из "
+                f"{self.__trim_number(state.definition.threshold)}{unit}")
+
     def day_salary(self, money:int) -> str:
         return tp.text_replacement(self.__day_salary, {"money" : self.money_wrapper(money)})
     
