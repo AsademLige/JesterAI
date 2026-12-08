@@ -71,3 +71,8 @@ class AchievementCF(CallbackData, prefix="fab_achievement"):
     action: str
     kind: Optional[str] = None
     user_id: Optional[int] = None
+
+class LeaderboardCF(CallbackData, prefix="fab_leaderboard"):
+    action: str
+    kind: str = "length"
+    period: str = "week"

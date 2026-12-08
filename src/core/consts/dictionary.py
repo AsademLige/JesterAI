@@ -534,6 +534,11 @@ class Dictionary():
 
     __leaderboard:str = "<blockquote>🍆 Длинный {{pencil}} - это про них!</blockquote>\n{{leaderboard}}"
 
+    __leaderboard_monsters:str = "<blockquote>⚔️ Истребители чудовищ · {{period}}</blockquote>\n{{rows}}"
+    __leaderboard_monsters_empty:str = "<blockquote>⚔️ Истребители чудовищ · {{period}}</blockquote>\nПока никто не завалил ни одного чудовища. Твой выход!"
+    __leaderboard_fish:str = "<blockquote>🎣 Самый тяжёлый улов · {{period}}</blockquote>\n{{rows}}"
+    __leaderboard_fish_empty:str = "<blockquote>🎣 Самый тяжёлый улов · {{period}}</blockquote>\nПока никто ничего не выловил. Закидывай удочку!"
+
     __winners_log:str = "<blockquote>🗓 Таблица данных о выигрышах пользователей</blockquote>\n{{logs}}"
 
     ###------------------------------------------------------------
@@ -1165,6 +1170,31 @@ class Dictionary():
         return tp.text_replacement(self.__leaderboard,{
             "leaderboard" : self.__generate_leaderboard(users),
             **self.random_member(),
+        })
+
+    def __generate_value_leaderboard(self, entries:List[Tuple[User, Union[int, float]]],
+                                     value_fmt) -> str:
+        rows:str = ""
+        for index, (user, value) in enumerate(entries):
+            rows += f"{self.get_medal_emoji(index+1)} {value_fmt(value)} - "\
+            f" {self.get_user_link(user.tg_name, user.tg_id)}"\
+            f"{f' [{user.custom_title}] ' if type(user.custom_title) is str else ''}\n"
+        return rows
+
+    def leaderboard_monsters(self, entries:List[Tuple[User, int]], period:str) -> str:
+        if not entries:
+            return tp.text_replacement(self.__leaderboard_monsters_empty, {"period": period})
+        return tp.text_replacement(self.__leaderboard_monsters, {
+            "period": period,
+            "rows": self.__generate_value_leaderboard(entries, lambda v: hcode(f"{v} ⚔️")),
+        })
+
+    def leaderboard_fish(self, entries:List[Tuple[User, float]], period:str) -> str:
+        if not entries:
+            return tp.text_replacement(self.__leaderboard_fish_empty, {"period": period})
+        return tp.text_replacement(self.__leaderboard_fish, {
+            "period": period,
+            "rows": self.__generate_value_leaderboard(entries, lambda v: hcode(f"{round(float(v), 2)} кг")),
         })
     
     def __generate_winners_logs(self, logs:List[WinnersLog], users:List[User]) -> str:

@@ -3,6 +3,7 @@ from features.user.data.repository.gino_user_repository import GinoUserRepositor
 from aiogram.types import CallbackQuery, LinkPreviewOptions, Message, FSInputFile
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from apps.tg_bot.handlers.gamba_house import process_gamba_house
+from apps.tg_bot.handlers.interactive import build_leaderboard
 from apps.tg_bot.keyboards.hub_keyboard import get_hub_keyboard
 from features.user.data.dtos.user_dto import User
 from aiogram.filters import Command, StateFilter
@@ -60,6 +61,16 @@ async def fishing_init(callback_query: CallbackQuery, state: SSLContext, bot_nam
             parse_mode=ParseMode.HTML)
 
     await Utils.delete_old_message([link_message], 10)
+
+###Зал славы — таблицы лидеров
+@rt.callback_query(StateFilter(None), F.data == "hub_hall_of_fame")
+async def hall_of_fame(callback_query: CallbackQuery, state: SSLContext):
+    await callback_query.message.delete()
+
+    text, kb = await build_leaderboard("length", "week")
+    await bot.send_message(callback_query.message.chat.id, text,
+                           reply_markup=kb, parse_mode=ParseMode.HTML)
+    await callback_query.answer()
 
 ###Выход
 @rt.callback_query(StateFilter(None), F.data == "exit")

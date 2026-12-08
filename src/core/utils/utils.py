@@ -22,6 +22,19 @@ class Utils():
         return datetime.now() - (last_length_check + timedelta(hours=hours_delta))
 
     @staticmethod
+    def current_week_start_ts() -> int:
+        """Unix-время начала текущей игровой недели.
+        Неделя закрывается в воскресенье в 19:00 — синхронно с выходом газеты
+        (cron weekly_newspaper: day_of_week='sun', hour=19)."""
+        now = datetime.now()
+        days_since_sunday = (now.weekday() + 1) % 7
+        week_start = (now - timedelta(days=days_since_sunday)).replace(
+            hour=19, minute=0, second=0, microsecond=0)
+        if now < week_start:
+            week_start -= timedelta(days=7)
+        return int(week_start.timestamp())
+
+    @staticmethod
     def timedelta_to_hhmm(delta):
         """Преобразует timedelta в строку формата ЧЧ:мм"""
         total_seconds = int(delta.total_seconds()) * -1
