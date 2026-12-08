@@ -1,9 +1,10 @@
 from apps.tg_bot.keyboards.system_keyboard import SystemKeyboard
 from apps.tg_bot.keyboards.callback_fabrics import HelpCF
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup
+from aiogram.exceptions import TelegramAPIError
 from apps.tg_bot.commands import Commands as cn
 from core.data.data_base import DataBase
-from core.consts.dictionary import Dictionary
+from core.consts.dictionary import HELP_SECTIONS, Dictionary
 from core.utils.utils import Utils
 from aiogram.filters import Command, StateFilter
 from aiogram.enums import ParseMode
@@ -18,52 +19,41 @@ dict = Dictionary()
 db = DataBase()
 rt = Router()
 
+async def edit_help(callback: CallbackQuery, text: str, markup: InlineKeyboardMarkup):
+    """Двойной тап по одной кнопке Telegram считает «сообщение не изменено» — гасим это молча."""
+    try:
+        await callback.message.edit_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
+    except TelegramAPIError:
+        pass
+    await callback.answer()
+
 ### Запустить бота
 @rt.message(StateFilter(None), Command(cn.start))
 async def start_handler(message: Message):
-    await message.answer(dict.bot_description)
+    await message.answer(dict.bot_description, parse_mode=ParseMode.HTML)
 
 ### Что умеет бот
 @rt.message(StateFilter(None), Command(cn.help))
 async def help_handler(message: Message):
     await Utils.delete_old_message([message], 5)
-    await message.answer(dict.bot_description, 
+    await message.answer(dict.help_intro(), 
                          reply_markup=system_kb.help_btns(),
                          parse_mode=ParseMode.HTML)
-    
-###Действие защиты
-@rt.callback_query(HelpCF.filter(F.action == "hunt"))
-async def on_hunt_help(callback: CallbackQuery):
-    await callback.message.edit_text("<blockquote>Молись Госпожа Удаче и, возможно, она не повернется к тебе своей решкой</blockquote>\n\n"\
-                                     
-                                    "У тебя 2 действия за раунд:\n"\
-                                    "→ куда бить (кабина/туз/колени)\n"\
-                                    "→ что защищать (кабина/туз/колени)\n\n"\
 
-                                    "Попал в незащищённую часть монстра - 💥 нанес урон\n"\
-                                    "Попал в защищённую - 🩸 получил по кляче своей\n\n"\
-                                    
-                                    "Выбери стратегию перед началом раунда: \n"\
-                                    "⚔️⚔️ Атака — два удара, защиты нет, урон по тебе повышен\n"\
-                                    "🗡🛡 Контратака — удар + защита\n"\
-                                    "🛡🛡 Защита — две защиты, урон снижен, после можно сбежать или полечиться\n\n"\
+###Меню разделов справки
+@rt.callback_query(HelpCF.filter(F.action == "menu"))
+async def on_help_menu(callback: CallbackQuery):
+    await edit_help(callback, dict.help_intro(), system_kb.help_btns())
 
-                                    "🍺Кстати, если ты нищук с пустыми карманом, одну баночку <code>охоты крепкой</code>"\
-                                    " для поправки здоровья тебе всегда любезно выдадут перед боем!\n\n"\
+###Раздел справки
+@rt.callback_query(HelpCF.filter(F.action.in_([action for action, _, _ in HELP_SECTIONS])))
+async def on_help_section(callback: CallbackQuery, callback_data: HelpCF):
+    section = dict.help_section(callback_data.action)
+    if (section is None): return
 
-                                    "👹 Тоже выбирают стратегию на основе своего стиля боя:\n"\
-                                    "🗡🗡🗡🛡🛡🛡 → контратака (средний)\n"\
-                                    "🛡🛡🛡🛡🛡🛡 → защита (туша, но бьёт больно)\n"\
-                                    "🗡🗡🗡🗡🗡🗡 → атака (мелкий, частый урон)\n\n"\
+    await edit_help(callback, section, system_kb.help_section_btns())
 
-                                    "🚧 У тебя один из самых длинных членов? Что ж... ОНИ придут за тобой, но не отчаивайся! "\
-                                    "Если сможешь дать сильным мира сего достойный отпор, то еще поживешь спокойно! Какое-то время...\n\n"
-
-                                    "<i>Совет: Тушу бей смело, пока она пассивна. Помни, что перед лечением нужно пережить раунд в защите!</i>",
-                                     reply_markup=system_kb.help_hunt_btns(),
-                                     parse_mode=ParseMode.HTML)
-    
-###Действие защиты
+###Закрыть справку
 @rt.callback_query(HelpCF.filter(F.action == "exit"))
 async def on_help_close(callback: CallbackQuery):
     await callback.message.delete()

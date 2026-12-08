@@ -2,7 +2,7 @@ from apps.tg_bot.keyboards.callback_fabrics import HelpCF, JobsCF, AdminSettings
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.types import InlineKeyboardMarkup
-from core.consts.dictionary import Dictionary
+from core.consts.dictionary import HELP_SECTIONS, Dictionary
 from core.consts.config import Prefs
 from apscheduler.job import Job
 from typing import List
@@ -25,23 +25,29 @@ class SystemKeyboard():
 
     def help_btns(self) -> InlineKeyboardMarkup:
         builder = InlineKeyboardBuilder()
-            
-        builder.button(text="⚔️ Охота",
-            callback_data=HelpCF(action="hunt"))
-        
-        builder.button(text=dict.exit,
-            callback_data=HelpCF(action="exit"))
-        
-        builder.adjust(2)
-        
-        return builder.as_markup()
-    
-    def help_hunt_btns(self) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+
+        for action, title, _ in HELP_SECTIONS:
+            builder.button(text=title,
+                callback_data=HelpCF(action=action))
 
         builder.button(text=dict.exit,
             callback_data=HelpCF(action="exit"))
-        
+
+        builder.adjust(2)
+
+        return builder.as_markup()
+    
+    def help_section_btns(self) -> InlineKeyboardMarkup:
+        builder = InlineKeyboardBuilder()
+
+        builder.button(text=dict.back,
+            callback_data=HelpCF(action="menu"))
+
+        builder.button(text=dict.exit,
+            callback_data=HelpCF(action="exit"))
+
+        builder.adjust(2)
+
         return builder.as_markup()
 
     def jobs_list_button(self, jobs: List[Job]) -> InlineKeyboardMarkup:
