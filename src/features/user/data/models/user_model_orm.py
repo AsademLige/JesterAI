@@ -19,8 +19,8 @@ class UserORM(TimedBaseModel):
     last_daily_draw_winner = sa.Column(sa.Boolean)
     last_length_check = sa.Column(sa.Date)
     last_dice_play = sa.Column(sa.Date)
-    last_hunt = sa.Column(sa.Date)
     last_gladiators_bet = sa.Column(sa.Date)
-    last_boss_hunt = sa.Column(sa.Date)
+    ###Кулдаун рейдовой атаки: час на дату не положить, поэтому timestamp
+    last_raid_attack = sa.Column(sa.DateTime)
     
     role_id = sa.Column(sa.Integer, sa.ForeignKey('roles.id'))

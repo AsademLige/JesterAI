@@ -16,6 +16,11 @@ class AdminSettingsCF(CallbackData, prefix="fab_admin_settings"):
     chat_id: Optional[int] = None
     field: Optional[str] = None
 
+class AdminRaidCF(CallbackData, prefix="fab_admin_raid"):
+    action: str
+    run_id: Optional[int] = None
+    confirmed: bool = False
+
 class DiceGameCF(CallbackData, prefix="fab_dice_game"):
     action: str
     user_id: Optional[int] = None

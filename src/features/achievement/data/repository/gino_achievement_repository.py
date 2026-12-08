@@ -1,6 +1,7 @@
 from features.achievement.data.repository.achievement_repository import IAchievementRepository
 from features.achievement.data.models.achievement_orm import AchievementORM, UserAchievementORM
 from features.achievement.data.models.achievement_dto import AchievementDef
+from features.battles.data.repository.gino_monsters_repository import visible_monsters
 from features.battles.data.models.monster_orm import MonsterORM
 from features.items.data.models.item_orm import ItemORM
 from features.battles.loot_manager import DropTags
@@ -76,7 +77,10 @@ class GinoAchievementRepository(IAchievementRepository):
             # Один общий SELECT с несколькими count() схлопнулся бы в декарто произведение
             # monsters на store_goods, поэтому разделы считаем отдельно.
             fish_tag = DropTags.fish.value
-            monsters = await select([func.count(MonsterORM.id)]).select_from(MonsterORM).gino.scalar()
+            ###Рейдовые боссы не попадают в бестиарий, поэтому и в знаменателе
+            ###процента их быть не должно — иначе порог 100% недостижим
+            monsters = await select([func.count(MonsterORM.id)]).select_from(MonsterORM).where(
+                visible_monsters()).gino.scalar()
             fish = await select([func.count(ItemORM.id)]).select_from(ItemORM).where(
                 ItemORM.tag == fish_tag).gino.scalar()
             items = await select([func.count(ItemORM.id)]).select_from(ItemORM).where(

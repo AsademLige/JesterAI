@@ -20,13 +20,16 @@ def get_hub_keyboard() -> InlineKeyboardMarkup:
     builder.add(InlineKeyboardButton(text="🎣 Рыбалка", 
                                      callback_data="hub_fishing"))
 
+    builder.add(InlineKeyboardButton(text="👹 Рейд", 
+                                     callback_data="hub_raid"))
+
     builder.add(InlineKeyboardButton(text="🏆 Зал славы", 
                                      callback_data="hub_hall_of_fame"))
 
     builder.add(InlineKeyboardButton(text="❌ Выход", 
                                          callback_data="exit"))
     
-    builder.adjust(2, 2, 1, 1) 
+    builder.adjust(2, 2, 2, 1) 
     return builder.as_markup()
 
 def fishing_button(params: str = "") -> InlineKeyboardMarkup:

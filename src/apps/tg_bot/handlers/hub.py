@@ -6,6 +6,7 @@ from apps.tg_bot.handlers.gamba_house import process_gamba_house
 from apps.tg_bot.handlers.interactive import build_leaderboard
 from apps.tg_bot.keyboards.hub_keyboard import get_hub_keyboard
 from features.user.data.dtos.user_dto import User
+from features.raid.domain.raid_manager import RaidManager
 from aiogram.filters import Command, StateFilter
 from core.consts.dictionary import Dictionary
 from core.consts.consts import Consts
@@ -13,6 +14,7 @@ from core.consts.config import Prefs
 from aiogram.enums import ParseMode
 from aiogram import F, Bot, Router
 from core.utils.utils import Utils
+from typing import Optional
 from ssl import SSLContext
 import os
 
@@ -22,6 +24,10 @@ prefs = Prefs()
 bot = Bot(token=prefs.bot_token)
 settings_repo = GinoBotSettingsRepository()
 user_repo:GinoUserRepository = GinoUserRepository()
+
+###Рейд открывает ту же миниигру охоты, поэтому режим передаётся префиксом
+###стартового параметра: мини-апп разбирает его и ходит в /raid вместо /battle
+RAID_START_PREFIX = "raid_"
 
 @rt.message(StateFilter(None), Command("hub"))
 async def show_hub(message: Message, state: SSLContext):
@@ -61,6 +67,36 @@ async def fishing_init(callback_query: CallbackQuery, state: SSLContext, bot_nam
             parse_mode=ParseMode.HTML)
 
     await Utils.delete_old_message([link_message], 10)
+
+###Отправиться в рейд
+@rt.callback_query(StateFilter(None), F.data == "hub_raid")
+async def raid_init(callback_query: CallbackQuery, state: SSLContext, bot_name:str):
+    user:Optional[User] = await user_repo.get_user(tg_id=callback_query.from_user.id)
+    view = await RaidManager().get_view(user) if user else None
+
+    ###Тост вместо открытия мини-аппа: заходить туда ради «рейда нет» бессмысленно
+    if (view is None) or (view.run is None) or (not view.run.is_open):
+        await callback_query.answer(dict.raid_inactive(), show_alert=True)
+        return
+
+    if view.cooldown_seconds > 0:
+        await callback_query.answer(dict.raid_cooldown(view.cooldown_seconds), show_alert=True)
+        return
+
+    message = callback_query.message
+    await message.delete()
+
+    link_message = await bot.send_message(message.chat.id,
+            f"👹 <a href='https://t.me/{bot_name}/hunting?startapp={RAID_START_PREFIX}{message.chat.id}'>"
+            f"{view.monster_name}</a>",
+            link_preview_options=LinkPreviewOptions(
+                is_disabled=False,
+                prefer_large_media=True,
+            ),
+            parse_mode=ParseMode.HTML)
+
+    await Utils.delete_old_message([link_message], 10)
+    await callback_query.answer()
 
 ###Зал славы — таблицы лидеров
 @rt.callback_query(StateFilter(None), F.data == "hub_hall_of_fame")
