@@ -170,6 +170,12 @@ ACHIEVEMENTS: List[AchievementDef] = [
                    metric=Metric.BOSS_KILLS, threshold=1, on=(Event.HUNT_END,),
                    reward=REWARD_MEDIUM),
 
+    AchievementDef(code="raid_leader", kind=AchievementKind.unique,
+                   icon="🥇", title="Рейд лидер",
+                   hint="???",
+                   metric=Metric.RAID_TOP_DAMAGE, threshold=1, on=(Event.RAID_END,),
+                   reward=REWARD_LARGE),
+
     AchievementDef(code="villain_first", kind=AchievementKind.unique,
                    icon="🗡️", title="Как достать соседа",
                    hint="???",

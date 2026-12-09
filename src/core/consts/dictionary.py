@@ -5,6 +5,7 @@ from features.achievement.data.models.achievement_dto import (AchievementDef, Ac
 from features.items.data.models.inventory_item_dto import InventoryItem
 from features.items.data.models.store_item_dto import StoreItem
 from features.items.data.models.base_item_dto import BaseItem
+from features.raid.data.models.raid_dto import RaidAttempt, RaidPayout
 from aiogram.utils.markdown import hbold, hcode, hblockquote
 from features.battles.data.models.monster_dto import Monster
 from core.utils.text_processing import TextProcessing as tp
@@ -654,6 +655,11 @@ class Dictionary():
 
     __leaderboard:str = "<blockquote>🍆 Длинный {{pencil}} - это про них!</blockquote>\n{{leaderboard}}"
 
+    __leaderboard_monsters:str = "<blockquote>⚔️ Истребители чудовищ · {{period}}</blockquote>\n{{rows}}"
+    __leaderboard_monsters_empty:str = "<blockquote>⚔️ Истребители чудовищ · {{period}}</blockquote>\nПока никто не завалил ни одного чудовища. Твой выход!"
+    __leaderboard_fish:str = "<blockquote>🎣 Самый тяжёлый улов · {{period}}</blockquote>\n{{rows}}"
+    __leaderboard_fish_empty:str = "<blockquote>🎣 Самый тяжёлый улов · {{period}}</blockquote>\nПока никто ничего не выловил. Закидывай удочку!"
+
     __winners_log:str = "<blockquote>🗓 Таблица данных о выигрышах пользователей</blockquote>\n{{logs}}"
 
     ###------------------------------------------------------------
@@ -1278,12 +1284,12 @@ class Dictionary():
         # Не влезаем в лимит подписи — оставляем только первый юмор-блок (анекдот обязателен)
         return "\n\n".join(parts + humor_parts[:1])
     
-    def __generate_leaderboard(self, users:List[User], rewards:List[int] = []) -> str:
+    def __generate_leaderboard(self, users:List[User], rewards:List[int] = [], use_link:bool = True) -> str:
         winners:str = ""
         for index, user in enumerate(users):
             winners += f"{self.get_medal_emoji(index+1, True)}"\
             f" {self.length_wrapper(user.length, False)} - "\
-            f" {self.get_user_link(user.tg_name, user.tg_id)}"\
+            f" {self.get_user_link(user.tg_name, user.tg_id) if use_link else hbold(user.tg_name)}"\
             f"{f' [{user.custom_title}] ' if type(user.custom_title) is str else ''}"\
             f" ({self.money_wrapper(user.money, False)})"\
             f" { f'{self.money_wrapper(rewards[index])}' if (len(rewards) > index) else ''}\n"
@@ -1291,8 +1297,33 @@ class Dictionary():
     
     def leaderboard(self, users:List[User]) -> str:
         return tp.text_replacement(self.__leaderboard,{
-            "leaderboard" : self.__generate_leaderboard(users),
+            "leaderboard" : self.__generate_leaderboard(users, use_link=False),
             **self.random_member(),
+        })
+
+    def __generate_value_leaderboard(self, entries:List[Tuple[User, Union[int, float]]],
+                                     value_fmt) -> str:
+        rows:str = ""
+        for index, (user, value) in enumerate(entries):
+            rows += f"{self.get_medal_emoji(index+1)} {value_fmt(value)} - "\
+            f" {hbold(user.tg_name)}"\
+            f"{f' [{user.custom_title}] ' if type(user.custom_title) is str else ''}\n"
+        return rows
+
+    def leaderboard_monsters(self, entries:List[Tuple[User, int]], period:str) -> str:
+        if not entries:
+            return tp.text_replacement(self.__leaderboard_monsters_empty, {"period": period})
+        return tp.text_replacement(self.__leaderboard_monsters, {
+            "period": period,
+            "rows": self.__generate_value_leaderboard(entries, lambda v: hcode(f"{v} ⚔️")),
+        })
+
+    def leaderboard_fish(self, entries:List[Tuple[User, float]], period:str) -> str:
+        if not entries:
+            return tp.text_replacement(self.__leaderboard_fish_empty, {"period": period})
+        return tp.text_replacement(self.__leaderboard_fish, {
+            "period": period,
+            "rows": self.__generate_value_leaderboard(entries, lambda v: hcode(f"{round(float(v), 2)} кг")),
         })
     
     def __generate_winners_logs(self, logs:List[WinnersLog], users:List[User]) -> str:
@@ -1553,5 +1584,178 @@ class Dictionary():
                 **self.get_part_cases(dead.protected_parts),
             }),
             "opponent_hit" : f"<code>[{(f'🎯{damage.damage}!') if (damage.attack_dice == 20) else (f'💥{damage.damage}') }]</code>",
+        })
+
+    ###------------------------------------------------------------
+    ###Рейд
+    ###------------------------------------------------------------
+
+    __raid_next:str = "👹 Следующий рейд через {{time}} — заходи к этому времени!"
+
+    __raid_cooldown:str = "⏳ Босс ещё не остыл от твоего удара. Следующая атака через {{time}}."
+
+    __raid_damage:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}}</b></blockquote>\n"\
+                        "{{user_link}} снёс <b>{{damage}} HP</b> за эту попытку.\n"\
+                        "У рейда еще <b>{{current_hp}}/{{max_hp}} HP</b>"
+
+    __raid_spawn:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}}</b></blockquote>\n"\
+                           "<i>{{monster_desc}}</i>\n\n"\
+                           "<b>{{max_hp}} HP</b> и <b>{{hours}}</b>, чтобы завалить эту дрянь. Объединимся! \n"\
+                           "<code>Каждый участник рейда получит награду!</code>"
+
+    __raid_heal:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}} не сдается!</b></blockquote>\n"\
+                      "Восстановлено <b>{{healed}} HP</b>.\n"\
+                      "Сейчас на нём <b>{{current_hp}}/{{max_hp}} HP</b>, до конца рейда {{time}}"
+
+    __raid_kill:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}} завершен!</b></blockquote>\n"\
+                      "<b>Рейд закрыт:</b> добили сообща {{participants}}.\n"\
+                      "<code>Все участвовавшие суетологи могут депать награбленное!</code>"
+
+    __raid_expire:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}} не пройден</b></blockquote>\n"\
+                        "Рейд завершён: сняли {{total_damage}}/{{max_hp}} HP при участии {{participants}}.\n"\
+                        "<i>Наград в этот раз не будет, расходимся</i>"
+
+    __raid_reward:str = "<blockquote>👹 <b>РЕЙДОВАЯ НАГРАДА</b></blockquote>\n"\
+                        "{{user_link}}, рейд завершен — забирай свою долю: {{money}}{{item}}\n"\
+                        "<i>Спасибо, что портил ему здоровье!</i>"
+
+    @staticmethod
+    def hhmm(seconds:int) -> str:
+        """Секунды в ЧЧ:ММ — так же, как кулдауны арены и кубиков."""
+        seconds = max(0, int(seconds))
+        return f"{seconds // 3600:02d}:{(seconds % 3600) // 60:02d}"
+
+    @staticmethod
+    def __raid_hp(value:int) -> str:
+        """Рейдовое здоровье пятизначное, без разделителя оно сливается в кашу."""
+        return f"{int(value):,}".replace(",", " ")
+
+    @staticmethod
+    def __plural(value:int, one:str, few:str, many:str) -> str:
+        """Число вместе с нужной формой существительного: 1 игрок, 2 игрока, 5 игроков."""
+        value = abs(int(value))
+        tail = value % 100
+        if 11 <= tail <= 14:
+            return f"{value} {many}"
+        last = tail % 10
+        if last == 1:
+            return f"{value} {one}"
+        if 2 <= last <= 4:
+            return f"{value} {few}"
+        return f"{value} {many}"
+
+    def __players(self, value:int) -> str:
+        return self.__plural(value, "игрок", "игрока", "игроков")
+
+    def __hours(self, value:int) -> str:
+        return self.__plural(value, "час", "часа", "часов")
+
+    def __days(self, value:int) -> str:
+        return self.__plural(value, "день", "дня", "дней")
+
+    def __minutes(self, value:int) -> str:
+        """Винительный падеж: срок стоит после «через» — 1 минуту, 2 минуты, 5 минут."""
+        return self.__plural(value, "минуту", "минуты", "минут") if value else "минуту"
+
+    def __time_left(self, seconds:int) -> str:
+        """Срок крупными частями: «2 дня 5 часов», «18 часов», «40 минут»."""
+        seconds = max(0, int(seconds))
+        days, hours, minutes = seconds // 86400, (seconds % 86400) // 3600, (seconds % 3600) // 60
+        if days:
+            return " ".join(part for part in (self.__days(days),
+                                              self.__hours(hours) if hours else "") if part)
+        if hours:
+            return self.__hours(hours)
+        return self.__minutes(minutes)
+
+    def raid_inactive(self, seconds:int) -> str:
+        """Тост на кнопке хаба: заходить в мини-апп ради «рейда нет» бессмысленно,
+        поэтому вместо констатации говорим, когда босс вернётся."""
+        return tp.text_replacement(self.__raid_next, {"time": self.__time_left(seconds)})
+
+    def raid_cooldown(self, seconds:int) -> str:
+        return tp.text_replacement(self.__raid_cooldown, {"time": self.hhmm(seconds)})
+
+    def raid_damage(self, user:User, attempt:RaidAttempt,
+                    monster_name:str, utf8_icon:str) -> str:
+        """Отчёт об уроне попытки: рейд общий, поэтому вклад игрока виден всему чату."""
+        return tp.text_replacement(self.__raid_damage, {
+            "monster_name": monster_name,
+            "utf8_icon": utf8_icon or "👹",
+            "user_link": self.get_user_link(user.tg_name, user.tg_id),
+            "damage": self.__raid_hp(attempt.credited),
+            "current_hp": self.__raid_hp(attempt.remaining_hp),
+            "max_hp": self.__raid_hp(attempt.max_hp),
+        })
+
+    def raid_spawn(self, monster_name:str, monster_desc:str, utf8_icon:str,
+                   max_hp:int, hours:int, cooldown_hours:int) -> str:
+        return tp.text_replacement(self.__raid_spawn, {
+            "monster_name": monster_name,
+            "monster_desc": monster_desc or "",
+            "utf8_icon": utf8_icon or "👹",
+            "max_hp": self.__raid_hp(max_hp),
+            "hours": self.__hours(hours),
+            "cooldown": self.__hours(cooldown_hours),
+        })
+
+    def raid_heal(self, monster_name:str, utf8_icon:str, healed:int,
+                  current_hp:int, max_hp:int, seconds_left:int) -> str:
+        return tp.text_replacement(self.__raid_heal, {
+            "monster_name": monster_name,
+            "utf8_icon": utf8_icon or "👹",
+            "healed": self.__raid_hp(healed),
+            "current_hp": self.__raid_hp(current_hp),
+            "max_hp": self.__raid_hp(max_hp),
+            "time": self.hhmm(seconds_left),
+        })
+
+    def raid_kill(self, monster_name:str, utf8_icon:str,
+                  participants:int, money_min:int, money_max:int,
+                  leaderboard:List[Dict]) -> List[str]:
+        text = tp.text_replacement(self.__raid_kill, {
+            "monster_name": html.escape(monster_name),
+            "utf8_icon": html.escape(utf8_icon or "👹"),
+            "participants": self.__players(participants),
+            "money_min": money_min,
+            "money_max": money_max,
+        })
+        heading = "<b>Участники:</b>"
+        text += f"\n\n{heading}"
+        if not leaderboard:
+            return [f"{text}\nУчастников не было."]
+
+        messages = []
+        for rank, participant in enumerate(leaderboard, 1):
+            name = self.get_user_link(html.escape(participant["user_name"]), participant["user_tg_id"])
+            damage = self.__raid_hp(participant["damage"])
+            line = f"{rank}. {name} — <b>{damage} HP</b>"
+            if len(f"{text}\n{line}".encode("utf-16-le")) // 2 > 4096:
+                messages.append(text)
+                text = heading
+            text += f"\n{line}"
+        messages.append(text)
+        return messages
+
+    def raid_expire(self, monster_name:str, utf8_icon:str,
+                    total_damage:int, max_hp:int, participants:int) -> str:
+        return tp.text_replacement(self.__raid_expire, {
+            "monster_name": monster_name,
+            "utf8_icon": utf8_icon or "👹",
+            "total_damage": self.__raid_hp(total_damage),
+            "max_hp": self.__raid_hp(max_hp),
+            ###Родительный падеж: «при участии 1 игрока», но «при участии 5 игроков»
+            "participants": self.__plural(participants, "игрока", "игроков", "игроков"),
+        })
+
+    def raid_reward(self, user:User, payout:RaidPayout) -> str:
+        item:str = ""
+        if (payout.item_title):
+            item = f" и предмет <code>{payout.item_icon} {payout.item_title}</code>"
+
+        return tp.text_replacement(self.__raid_reward, {
+            "user_link": self.get_user_link(user.tg_name, user.tg_id),
+            "money": self.money_wrapper(payout.money),
+            "item": item,
         })
     

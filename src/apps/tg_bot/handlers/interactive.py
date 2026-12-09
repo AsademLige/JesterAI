@@ -1,7 +1,10 @@
 from apps.tg_bot.keyboards.interactive_keyboard import InteractiveKeyboard
+from apps.tg_bot.keyboards.callback_fabrics import LeaderboardCF
+from features.battles.data.repository.gino_battle_repository import GinoBattleRepository
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.user.data.dtos.user_dto import User
-from aiogram.types import Message, CallbackQuery
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, StateFilter
 from apps.tg_bot.commands import Commands as cn
 from features.gamba_house.data.repository.gino_winners_log_repository import GinoWinnersLogRepository
@@ -25,19 +28,81 @@ interactive_kb = InteractiveKeyboard()
 marked_users:Dict[int, Tuple[datetime, datetime]] = {}
 user_repo:GinoUserRepository = GinoUserRepository()
 winners_log_repo:GinoWinnersLogRepository = GinoWinnersLogRepository()
+battle_repo:GinoBattleRepository = GinoBattleRepository()
 rt = Router()
 
 ###Команда отображения таблицы лидеров
-# @rt.message(StateFilter(None), Command(cn.leaderboard))
-# async def leaderboard(message: Message, state: FSMContext):
-#     users: List[User] = await user_repo.get_users(message.chat.id)
-#     sorted_users: List[User] = sorted(users, 
-#                                             key=lambda u: u.length,
-#                                             reverse=True)
-#     await message.delete()
-#     answer = await bot.send_message(users[0].chat_id, dict.leaderboard(sorted_users),
-#                         parse_mode=ParseMode.HTML)
-#     await Utils.delete_old_message([answer], 15)
+LEADERBOARD_KINDS = ("length", "monsters", "fish")
+LEADERBOARD_PERIODS = ("week", "all")
+LEADERBOARD_TOP_LIMIT = 10
+
+
+def _leaderboard_period_label(period:str) -> str:
+    return "за неделю" if period == "week" else "за всё время"
+
+
+async def _monsters_top(users:List[User], period:str) -> List[Tuple[User, int]]:
+    if period == "all":
+        pairs = [(u, u.good_hunting_count) for u in users if u.good_hunting_count > 0]
+    else:
+        kills = await battle_repo.get_monster_kills_by_user(Utils.current_week_start_ts())
+        pairs = [(u, kills[u.tg_id]) for u in users if kills.get(u.tg_id, 0) > 0]
+    pairs.sort(key=lambda p: p[1], reverse=True)
+    return pairs[:LEADERBOARD_TOP_LIMIT]
+
+
+async def _fish_top(users:List[User], period:str) -> List[Tuple[User, float]]:
+    if period == "all":
+        pairs = [(u, u.fish_caught_weight) for u in users if u.fish_caught_weight > 0]
+    else:
+        weights = await battle_repo.get_fishing_weight_by_user(Utils.current_week_start_ts())
+        pairs = [(u, weights[u.tg_id]) for u in users if weights.get(u.tg_id, 0) > 0]
+    pairs.sort(key=lambda p: p[1], reverse=True)
+    return pairs[:LEADERBOARD_TOP_LIMIT]
+
+
+async def build_leaderboard(kind:str, period:str) -> Tuple[str, InlineKeyboardMarkup]:
+    users:List[User] = await user_repo.get_users()
+
+    if kind == "monsters":
+        text = dict.leaderboard_monsters(await _monsters_top(users, period),
+                                         _leaderboard_period_label(period))
+    elif kind == "fish":
+        text = dict.leaderboard_fish(await _fish_top(users, period),
+                                     _leaderboard_period_label(period))
+    else:
+        kind = "length"
+        sorted_users:List[User] = sorted(users, key=lambda u: u.length,
+                                         reverse=True)[:LEADERBOARD_TOP_LIMIT]
+        text = dict.leaderboard(sorted_users)
+
+    return text, interactive_kb.leaderboard_keyboard(kind, period)
+
+
+@rt.message(StateFilter(None), Command(cn.leaderboard))
+async def leaderboard(message: Message, state: FSMContext):
+    await message.delete()
+    text, kb = await build_leaderboard("length", "week")
+    await bot.send_message(message.chat.id, text, reply_markup=kb, parse_mode=ParseMode.HTML)
+
+
+@rt.callback_query(LeaderboardCF.filter(F.action == "top"))
+async def leaderboard_top_switch(callback: CallbackQuery, callback_data: LeaderboardCF):
+    kind = callback_data.kind if callback_data.kind in LEADERBOARD_KINDS else "length"
+    period = callback_data.period if callback_data.period in LEADERBOARD_PERIODS else "week"
+
+    text, kb = await build_leaderboard(kind, period)
+    try:
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+
+@rt.callback_query(LeaderboardCF.filter(F.action == "close"))
+async def leaderboard_close(callback: CallbackQuery):
+    await callback.message.delete()
+    await callback.answer()
 
 ###Команда отображения списка выигрышей
 # @rt.message(StateFilter(None), Command(cn.winners_log))

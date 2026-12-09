@@ -1,6 +1,7 @@
 from features.bestiary.data.repository.bestiary_repository import IBestiaryRepository
 from features.bestiary.data.models.bestiary_dto import BestiaryEntry, BestiaryKind
 from features.bestiary.data.models.bestiary_orm import BestiaryORM
+from features.battles.data.repository.gino_monsters_repository import visible_monsters
 from features.battles.data.models.monster_orm import MonsterORM
 from features.items.data.models.base_item_dto import BaseItem
 from features.items.data.models.item_orm import ItemORM
@@ -78,7 +79,8 @@ class GinoBestiaryRepository(IBestiaryRepository):
                 if row.kind in found:
                     found[row.kind][row.entity_id] = row
 
-            monsters: List[MonsterORM] = await MonsterORM.query.order_by(MonsterORM.id).gino.all()
+            monsters: List[MonsterORM] = await MonsterORM.query.where(
+                visible_monsters()).order_by(MonsterORM.id).gino.all()
             items: List[ItemORM] = await ItemORM.query.order_by(ItemORM.id).gino.all()
 
             result: Dict[str, List[BestiaryEntry]] = {kind: [] for kind in BestiaryKind.all}

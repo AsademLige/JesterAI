@@ -1,5 +1,5 @@
 from features.user.data.repository.gino_user_repository import GinoUserRepository
-from apps.tg_bot.keyboards.callback_fabrics import AchievementCF, BestiaryCF, DiceGameCF, InventoryCF
+from apps.tg_bot.keyboards.callback_fabrics import AchievementCF, BestiaryCF, DiceGameCF, InventoryCF, LeaderboardCF
 from features.items.data.models.inventory_item_dto import InventoryItem
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from features.items.items_manager import ItemsManager, get_item_sell_price
@@ -204,4 +204,32 @@ class InteractiveKeyboard():
                                          callback_data="close_pagination"))
         
         builder.adjust(3, 1)
+        return builder.as_markup()
+
+    def leaderboard_keyboard(self, kind: str, period: str) -> InlineKeyboardMarkup:
+        """Клавиатура таблицы лидеров: переключение топов и, для новых топов,
+        одна кнопка-переключатель выборки «неделя / всё время»."""
+        builder = InlineKeyboardBuilder()
+
+        builder.button(text="🍆 Длина",
+                       callback_data=LeaderboardCF(action="top", kind="length", period=period).pack())
+        builder.button(text="⚔️ Монстры",
+                       callback_data=LeaderboardCF(action="top", kind="monsters", period=period).pack())
+        builder.button(text="🎣 Рыба",
+                       callback_data=LeaderboardCF(action="top", kind="fish", period=period).pack())
+
+        sizes = [3]
+
+        if kind in ("monsters", "fish"):
+            next_period = "all" if period == "week" else "week"
+            label = "📅 За неделю" if period == "week" else "♾ За всё время"
+            builder.button(text=label,
+                           callback_data=LeaderboardCF(action="top", kind=kind, period=next_period).pack())
+            sizes.append(1)
+
+        builder.button(text=dict.exit,
+                       callback_data=LeaderboardCF(action="close").pack())
+        sizes.append(1)
+
+        builder.adjust(*sizes)
         return builder.as_markup()

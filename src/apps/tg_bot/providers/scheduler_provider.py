@@ -51,5 +51,26 @@ class SchedulerTelegramProvider:
                 await self.bot.send_photo(chat_id, photo=photo, caption=data["text"],
                                           reply_markup=markup, parse_mode=ParseMode.HTML)
 
+            elif event_type == "raid_spawn":
+                text = self.dict.raid_spawn(data["monster_name"], data["monster_desc"], data["utf8_icon"],
+                                            data["max_hp"], data["hours"], data["cooldown_hours"])
+                await self.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML)
+
+            elif event_type == "raid_heal":
+                text = self.dict.raid_heal(data["monster_name"], data["utf8_icon"], data["healed"],
+                                           data["current_hp"], data["max_hp"], data["seconds_left"])
+                await self.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML)
+
+            elif event_type == "raid_kill":
+                messages = self.dict.raid_kill(data["monster_name"], data["utf8_icon"], data["participants"],
+                                               data["money_min"], data["money_max"], data["leaderboard"])
+                for text in messages:
+                    await self.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML)
+
+            elif event_type == "raid_expire":
+                text = self.dict.raid_expire(data["monster_name"], data["utf8_icon"], data["total_damage"],
+                                             data["max_hp"], data["participants"])
+                await self.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML)
+
         except Exception as e:
             self.logger.send_log("telegram_scheduler", logging.ERROR, f"Failed to send {event_type}: {e}")

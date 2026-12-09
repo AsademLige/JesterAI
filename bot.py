@@ -12,6 +12,7 @@ import apps.tg_bot.handlers.edit_sticker_set as edit_sticker_set
 from core.services.apscheduler.scheduler_main import Scheduler
 from core.services.data_base.db_model import on_startup
 from features.achievement.domain.achievement_manager import AchievementManager
+from features.raid.domain.raid_manager import RaidManager
 import apps.tg_bot.handlers.interactive as interactive
 import apps.tg_bot.handlers.bestiary as bestiary
 import apps.tg_bot.handlers.achievements as achievements
@@ -29,6 +30,7 @@ import apps.tg_bot.handlers.user as user
 from apps.tg_bot.handlers import hub
 from core.consts.config import Prefs
 from aiogram import Bot, Dispatcher
+from typing import Dict
 import logging
 import asyncio
 
@@ -46,6 +48,14 @@ user_repository = GinoUserRepository()
 store_repository = GinoStoreRepository()
 settings_repository = GinoBotSettingsRepository()
 api_to_bot_notifier = ApiToBotNotifier()
+
+async def raid_broadcast(event:str, data:Dict):
+    """Рейдовые события уходят во все чаты: босс один на всех,
+    поэтому адресата в payload нет. Используется и планировщиком (спавн/истечение),
+    и API (лечение/убийство приходят через Redis)."""
+    for settings in await settings_repository.get_all():
+        if (not settings.events_enabled): continue
+        await event_handler.handle_event(settings.chat_id, event, data)
 
 async def main():
     dp = Dispatcher()
@@ -73,6 +83,9 @@ async def main():
     await on_startup(dp)
     AchievementManager().bind_notifier(TelegramNotificationProvider(bot))
     await AchievementManager().sync_catalog()
+    RaidManager().bind_notifier(TelegramNotificationProvider(bot))
+    RaidManager().bind_broadcaster(raid_broadcast)
+    api_to_bot_notifier.bind_broadcaster(raid_broadcast)
     dp['api_to_bot_notifier'] = api_to_bot_notifier
     await dict.init()
     asyncio.create_task(api_to_bot_notifier.redis_listener())

@@ -31,9 +31,14 @@ class ApiToBotNotifier:
             self.user_repo = GinoUserRepository()
             self.pending_messages = {}
             self._pending_requests = {}
+            self.broadcaster = None
             # Формат: { user_tg_id: {"message_id": int, "chat_id": int} }
             self.pending_messages = {}
             self._initialized = True
+
+    def bind_broadcaster(self, broadcaster) -> None:
+        """Рассыльщик по чатам для событий, у которых нет конкретного получателя."""
+        self.broadcaster = broadcaster
 
     async def get_timer_from_api(self, tg_id: int, timeout: float = 3.0) -> Optional[dict]:
         redis_client = Redis(host='redis-broker', port=6379, decode_responses=True)
@@ -104,6 +109,13 @@ class ApiToBotNotifier:
             return
         
         action = log_data.get("action")
+
+        ###Рейдовые события адресованы всем чатам сразу и не имеют user_tg_id,
+        ###поэтому разбираются до проверки получателя ниже
+        if action == "raid_broadcast":
+            await self._handle_raid_broadcast(log_data)
+            return
+
         user_tg_id = log_data.get("user_tg_id")
         
         if not user_tg_id:
@@ -125,6 +137,13 @@ class ApiToBotNotifier:
             await self._handle_notification(user, log_data)
         else:
             logger.warning(f"Unknown action: {action}")
+
+    async def _handle_raid_broadcast(self, log_data: dict):
+        """Событие рейда из API: текст по шаблону словаря собирает провайдер бота."""
+        if not self.broadcaster:
+            logger.warning(f"raid_broadcast without broadcaster: {log_data}")
+            return
+        await self.broadcaster(log_data.get("event", ""), log_data.get("data") or {})
 
     async def _handle_battle_start(self, user: User):
         """Удаляем отслеживаемое сообщение при старте боя"""

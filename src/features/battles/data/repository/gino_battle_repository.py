@@ -4,7 +4,7 @@ from features.user.data.dtos.user_dto import User
 from core.utils.app_herald import AppHerald
 from sqlalchemy import and_, desc, func
 from core.consts.config import Prefs
-from typing import Optional
+from typing import Optional, Dict
 import logging
 import time
 
@@ -189,3 +189,62 @@ class GinoBattleRepository:
         except Exception as error:
             self.logger.send_log("battle_repo", logging.ERROR, f"get_week_monster_kills error: {error}")
             return {"total_kills": 0, "top": None, "monster_names": []}
+
+    async def get_monster_kills_by_user(self, since_timestamp: int) -> Dict[int, int]:
+        """Количество убитых монстров каждым игроком (tg_id -> kills) с момента since_timestamp.
+        Учитываются только победные бои с монстрами (режимы fishing/gladiators исключаются)."""
+        try:
+            rows = await BattleORM.query.where(
+                and_(
+                    BattleORM.status == "end",
+                    BattleORM.started_timestamp >= since_timestamp,
+                )
+            ).gino.all()
+
+            kills_by_user: Dict[int, int] = {}
+            for battle in rows:
+                data = battle.data if isinstance(battle.data, dict) else {}
+                if data.get("game_mode") in ("fishing", "gladiators"):
+                    continue
+
+                validation = battle.validation if isinstance(battle.validation, dict) else {}
+                if not validation.get("valid") or validation.get("status") != "victory":
+                    continue
+
+                kills_by_user[battle.user_id] = kills_by_user.get(battle.user_id, 0) + 1
+
+            return kills_by_user
+        except Exception as error:
+            self.logger.send_log("battle_repo", logging.ERROR, f"get_monster_kills_by_user error: {error}")
+            return {}
+
+    async def get_fishing_weight_by_user(self, since_timestamp: int) -> Dict[int, float]:
+        """Суммарный вес выловленной рыбы каждым игроком (tg_id -> kg) с момента since_timestamp."""
+        try:
+            rows = await BattleORM.query.where(
+                and_(
+                    BattleORM.status == "end",
+                    BattleORM.started_timestamp >= since_timestamp,
+                )
+            ).gino.all()
+
+            weight_by_user: Dict[int, float] = {}
+            for battle in rows:
+                data = battle.data if isinstance(battle.data, dict) else {}
+                if data.get("game_mode") != "fishing":
+                    continue
+
+                validation = battle.validation if isinstance(battle.validation, dict) else {}
+                if validation.get("result") != "caught":
+                    continue
+
+                weight = data.get("fish_weight_kg")
+                if not weight:
+                    continue
+
+                weight_by_user[battle.user_id] = weight_by_user.get(battle.user_id, 0.0) + float(weight)
+
+            return weight_by_user
+        except Exception as error:
+            self.logger.send_log("battle_repo", logging.ERROR, f"get_fishing_weight_by_user error: {error}")
+            return {}
