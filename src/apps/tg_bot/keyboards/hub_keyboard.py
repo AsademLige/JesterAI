@@ -1,6 +1,5 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from features.user.data.dtos.user_dto import User
 from core.consts.config import Prefs
 from typing import Optional
 
@@ -21,7 +20,6 @@ def get_hub_keyboard(raid_text:Optional[str] = None) -> InlineKeyboardMarkup:
     builder.add(InlineKeyboardButton(text="🎣 Рыбалка", 
                                      callback_data="hub_fishing"))
 
-    ###Рейда нет — нет и кнопки: в мини-апп без живого босса идти не с чем
     if raid_text:
         builder.add(InlineKeyboardButton(text=raid_text, 
                                          callback_data="hub_raid"))
