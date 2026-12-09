@@ -93,7 +93,7 @@ async def leaderboard_top_switch(callback: CallbackQuery, callback_data: Leaderb
 
     text, kb = await build_leaderboard(kind, period)
     try:
-        await callback.message.edit_text(text, reply_markup=kb, parse_mode=ParseMode.HTML)
+        await callback.message.edit_caption(caption=text, reply_markup=kb, parse_mode=ParseMode.HTML)
     except TelegramBadRequest:
         pass
     await callback.answer()
