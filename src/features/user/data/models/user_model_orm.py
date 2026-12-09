@@ -17,9 +17,11 @@ class UserORM(TimedBaseModel):
     behavior = sa.Column(sa.Text)
 
     last_daily_draw_winner = sa.Column(sa.Boolean)
-    last_length_check = sa.Column(sa.Date)
-    last_dice_play = sa.Column(sa.Date)
-    last_gladiators_bet = sa.Column(sa.Date)
+    ###Кулдауны /pencil, кубиков и арены сверяют часы и минуты, поэтому timestamp
+    ###(конвертация из date — в db/notifications.sql)
+    last_length_check = sa.Column(sa.DateTime)
+    last_dice_play = sa.Column(sa.DateTime)
+    last_gladiators_bet = sa.Column(sa.DateTime)
     ###Кулдаун рейдовой атаки: час на дату не положить, поэтому timestamp
     last_raid_attack = sa.Column(sa.DateTime)
     

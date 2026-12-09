@@ -7,7 +7,6 @@ from aiogram.enums import ParseMode
 from redis.asyncio import Redis
 from typing import Optional
 from aiogram import Bot
-from uuid import uuid4
 import asyncio
 import logging
 import json
@@ -39,29 +38,6 @@ class ApiToBotNotifier:
     def bind_broadcaster(self, broadcaster) -> None:
         """Рассыльщик по чатам для событий, у которых нет конкретного получателя."""
         self.broadcaster = broadcaster
-
-    async def get_timer_from_api(self, tg_id: int, timeout: float = 3.0) -> Optional[dict]:
-        redis_client = Redis(host='redis-broker', port=6379, decode_responses=True)
-        request_id = uuid4().hex 
-    
-        future = asyncio.get_running_loop().create_future()
-        self._pending_requests[request_id] = future 
-        
-        try:
-            # Отправляем вопрос в API
-            await redis_client.publish("api_commands", json.dumps({
-                "action": "get_energy_timer",
-                "tg_id": tg_id,
-                "request_id": request_id
-            }))
-            
-            return await asyncio.wait_for(future, timeout)
-        except asyncio.TimeoutError:
-            logger.warning(f"get_timer_from_api timeout: tg_id={tg_id}")
-            return None
-        finally:
-            self._pending_requests.pop(request_id, None)
-            await redis_client.close()
 
     async def redis_listener(self):
         redis_client = Redis(host='redis-broker', port=6379, decode_responses=True)
@@ -204,30 +180,3 @@ class ApiToBotNotifier:
             await message.delete()
         except Exception as e:
             logger.debug(f"Could not delete message: {e}")
-
-    async def engine_call(self, action: str, payload: dict, timeout: float = 3.0) -> Optional[dict]:
-        """
-        Отправляет запрос в API через Redis-канал 'api_commands'
-        и ждёт ответа в канале 'bot_notifications'.
-        """
-        request_id = uuid4().hex
-        future = asyncio.get_running_loop().create_future()
-        self._pending_requests[request_id] = future
-
-        try:
-            await self._redis.publish("api_commands", json.dumps({
-                "action": action,
-                "request_id": request_id,
-                **payload
-            }, ensure_ascii=False))
-
-            return await asyncio.wait_for(future, timeout)
-
-        except asyncio.TimeoutError:
-            logger.warning(f"engine_call timeout: action={action}, payload={payload}")
-            return None
-        except Exception as e:
-            logger.error(f"engine_call error: {e}", exc_info=True)
-            return None
-        finally:
-            self._pending_requests.pop(request_id, None)

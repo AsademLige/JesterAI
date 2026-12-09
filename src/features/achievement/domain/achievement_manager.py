@@ -5,6 +5,7 @@ from features.user.data.repository.gino_user_repository import GinoUserRepositor
 from features.achievement.data.catalog import (ACHIEVEMENTS, BY_EVENT, UNLOCK_MESSAGE_TTL,
                                                WINNERS_LOG_EVENT)
 from features.bestiary.data.models.bestiary_dto import BestiaryKind
+from features.game_engine.domain.energy_timer_sync import sync_energy_timer
 from features.user.data.dtos.user_dto import User
 from core.providers.notification_provider import INotificationProvider
 from core.consts.dictionary import Dictionary
@@ -127,6 +128,10 @@ class AchievementManager():
             changes["length"] = user.length + reward.length
 
         await self.users.update(user, **changes)
+        ###Энергия могла уйти ниже/выше максимума — таймер восстановления
+        ###приводится в соответствие с новым уровнем
+        if "energy" in changes:
+            await sync_energy_timer(user)
         await self.wins.add_win_log(user.id,
                                     event_type=WINNERS_LOG_EVENT,
                                     money=reward.money, length=reward.length, energy=reward.energy)

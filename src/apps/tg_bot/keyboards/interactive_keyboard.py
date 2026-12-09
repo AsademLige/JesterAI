@@ -1,5 +1,6 @@
 from features.user.data.repository.gino_user_repository import GinoUserRepository
-from apps.tg_bot.keyboards.callback_fabrics import AchievementCF, BestiaryCF, DiceGameCF, InventoryCF, LeaderboardCF
+from apps.tg_bot.keyboards.callback_fabrics import AchievementCF, BestiaryCF, DiceGameCF, InventoryCF, LeaderboardCF, NotificationSettingsCF
+from features.notifications.data.models.notification_dto import NotificationKind, NotificationSettings
 from features.items.data.models.inventory_item_dto import InventoryItem
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from features.items.items_manager import ItemsManager, get_item_sell_price
@@ -31,10 +32,43 @@ class InteractiveKeyboard():
         builder.add(InlineKeyboardButton(text="🏅 Достижения",
                 callback_data=AchievementCF(action="open",
                                             user_id=user.tg_id).pack()))
+        builder.add(InlineKeyboardButton(text="🔔 Настройки",
+                callback_data=NotificationSettingsCF(action="open",
+                                                     user_id=user.tg_id).pack()))
         builder.add(InlineKeyboardButton(text=dict.exit,
                 callback_data=InventoryCF(action="me_close", 
                                           user_id=user.tg_id).pack()))
         builder.adjust(2) 
+        return builder.as_markup()
+    
+    def notification_settings_buttons(self, settings:NotificationSettings,
+                                      user_tg_id:int) -> InlineKeyboardMarkup:
+        """Экран личных уведомлений: переключатель на каждый вид и общая кнопка."""
+        builder = InlineKeyboardBuilder()
+
+        labels = {
+            NotificationKind.ENERGY_FULL: "⚡️ Энергия заполнена",
+            NotificationKind.ARENA_READY: "🏟 Арена остыла",
+            NotificationKind.DICE_READY: "🎲 Кубики остыли",
+            NotificationKind.PENCIL_READY: "🍆 /pencil готов",
+        }
+
+        for kind in NotificationKind:
+            enabled = settings.enabled(kind)
+            builder.button(text=f"{'✅' if enabled else '❌'} {labels[kind]}",
+                callback_data=NotificationSettingsCF(action="toggle",
+                                                     kind=kind.value,
+                                                     user_id=user_tg_id).pack())
+
+        builder.button(text="🔕 Выключить все" if settings.all_enabled() else "🔔 Включить все",
+            callback_data=NotificationSettingsCF(action="all",
+                                                 user_id=user_tg_id).pack())
+
+        builder.button(text=dict.back,
+            callback_data=NotificationSettingsCF(action="back",
+                                                 user_id=user_tg_id).pack())
+
+        builder.adjust(1)
         return builder.as_markup()
     
     def inventory_items(self, user:User, page:int = 1) -> InlineKeyboardMarkup:

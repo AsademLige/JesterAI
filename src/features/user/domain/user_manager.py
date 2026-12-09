@@ -4,6 +4,8 @@ from features.user.data.repository.user_repository import IUserRepository
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from features.achievement.domain.achievement_manager import AchievementManager
 from features.achievement.data.models.achievement_dto import Event, Metric
+from features.notifications.domain.notification_manager import NotificationManager
+from features.notifications.data.models.notification_dto import NotificationKind
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
 from datetime import datetime, timedelta
@@ -30,8 +32,12 @@ class UserManager:
         if (await self.repo.get_place_in_top_by_member(user.tg_id) > 3):
             length_from_behind = random.choice([0, 1])
 
+        checked_at = datetime.now()
         if (await self.repo.update(user, length=user.length + length_change + length_from_behind, 
-                                   last_length_check=datetime.now())):
+                                   last_length_check=checked_at)):
+            ###Уведомление ставится тем же значением, что записано в кулдаун-поле:
+            ###диспетчер сверит их перед отправкой
+            await NotificationManager().schedule_cooldown(user.tg_id, NotificationKind.PENCIL_READY, checked_at)
             await AchievementManager().notify(user, Event.PENCIL,
                                               {Metric.PENCIL_FAIL: 1} if length_change < 0 else None,
                                               chat_id=chat_id)
