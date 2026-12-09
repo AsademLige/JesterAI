@@ -127,7 +127,10 @@ async def hall_of_fame(callback_query: CallbackQuery, state: SSLContext):
     await callback_query.message.delete()
 
     text, kb = await build_leaderboard("length", "week")
-    await bot.send_message(callback_query.message.chat.id, text,
+
+    photo = FSInputFile(os.path.join(Consts.IMAGES_DIR, f"hall-of-fame.webp"))
+    
+    await bot.send_photo(callback_query.message.chat.id, photo, caption=text,
                            reply_markup=kb, parse_mode=ParseMode.HTML)
     await callback_query.answer()
 
