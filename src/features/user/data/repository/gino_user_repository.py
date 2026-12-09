@@ -436,6 +436,55 @@ class GinoUserRepository(IUserRepository):
             self.logger.send_log("user_repo", logging.ERROR, f"item sell transaction error: {error}")
             return False
         
+    async def increment_energy(self, user: User, amount: int, cap: int) -> Optional[int]:
+        """Атомарный прирост энергии с потолком: не перезаписывает параллельные
+        списывания и не поднимает энергию выше cap. Возвращает новое значение,
+        либо None если энергия уже на потолке. Ошибки базы пробрасывает наружу:
+        для движка восстановления None и сбой — разные ситуации (сбой нельзя
+        принимать за «уже полно», иначе таймер будет потерян)."""
+        try:
+            stmt = UserORM.update.where(
+                and_(UserORM.id == user.id, UserORM.energy < cap)
+            ).values(
+                energy=func.least(UserORM.energy + amount, cap)
+            ).returning(UserORM.energy)
+
+            new_energy = await db.scalar(stmt)
+            if new_energy is None:
+                return None
+
+            self.__sync_cached_energy(user, new_energy)
+            return new_energy
+        except Exception as error:
+            self.logger.send_log("user_repo", logging.ERROR, f"increment energy error: {error}")
+            raise
+
+    async def decrement_energy(self, user: User, amount: int = 1) -> Optional[int]:
+        """Атомарное списывание энергии: гонка двух процессов не уведёт энергию
+        в минус и не спишет её дважды с устаревшего значения кэша."""
+        try:
+            stmt = UserORM.update.where(
+                and_(UserORM.id == user.id, UserORM.energy >= amount)
+            ).values(
+                energy=UserORM.energy - amount
+            ).returning(UserORM.energy)
+
+            new_energy = await db.scalar(stmt)
+            if new_energy is None:
+                return None
+
+            self.__sync_cached_energy(user, new_energy)
+            return new_energy
+        except Exception as error:
+            self.logger.send_log("user_repo", logging.ERROR, f"decrement energy error: {error}")
+            return None
+
+    def __sync_cached_energy(self, user: User, new_energy: int) -> None:
+        user.energy = new_energy
+        cached_user = self._cache.get(user.id)
+        if cached_user:
+            cached_user.energy = new_energy
+
     async def update_users_money_by_chat(self, chat_id: int, money:int) -> bool:
         try:
             await UserORM.update.where(UserORM.chat_id == chat_id).values(

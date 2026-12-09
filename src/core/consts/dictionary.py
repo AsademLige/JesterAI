@@ -745,6 +745,26 @@ class Dictionary():
     "<blockquote>⏰ Осталось потерпеть: {{time_left}}</blockquote>"
     
     __energy_drain:str = "<blockquote>⚡️ {{user_link}}, у тебя недостаточно энергии!</blockquote>"
+
+    ###------------------------------------------------------------
+    ###Уведомления о кулдаунах (уходят в личку из очереди уведомлений)
+    ###------------------------------------------------------------
+
+    __energy_full_notification:str = "⚡️ Бачок энергии заполнен до отказа!"
+
+    __dice_ready_notification:str = "🎲 {{user_link}}, кубики остыли — жду тебя в гамба-хаусе!"
+
+    __arena_ready_notification:str = "🏟 {{user_link}}, ставка на арене отыграна — можно ставить снова!"
+
+    __pencil_ready_notification:str = "🍆 {{user_link}}, <code>/pencil</code> снова в строю — самое время помериться!"
+
+    __notification_settings:str = "<blockquote>🔔 Настройки уведомлений</blockquote>\n\n"\
+    "Выбери, о чём Шут может напоминать тебе в личке:\n\n"\
+    "⚡️ — энергия заполнилась до отказа\n"\
+    "🏟 — остыла ставка на арене\n"\
+    "🎲 — остыли кубики\n"\
+    "🍆 — снова готов <code>/pencil</code>\n\n"\
+    "<i>Настройки личные и действуют во всех чатах.</i>"
     
     ###------------------------------------------------------------
     ###Методы
@@ -1449,6 +1469,27 @@ class Dictionary():
         return tp.text_replacement(self.__energy_drain, {
             "user_link" : self.get_user_link(user.tg_name, user.tg_id),
             })
+    
+    def energy_full_notification(self) -> str:
+        return self.__energy_full_notification
+    
+    def dice_ready_notification(self, full_name:str, tg_id:int) -> str:
+        return tp.text_replacement(self.__dice_ready_notification, {
+            "user_link" : self.get_user_link(full_name, tg_id),
+            })
+    
+    def arena_ready_notification(self, full_name:str, tg_id:int) -> str:
+        return tp.text_replacement(self.__arena_ready_notification, {
+            "user_link" : self.get_user_link(full_name, tg_id),
+            })
+    
+    def pencil_ready_notification(self, full_name:str, tg_id:int) -> str:
+        return tp.text_replacement(self.__pencil_ready_notification, {
+            "user_link" : self.get_user_link(full_name, tg_id),
+            })
+    
+    def notification_settings(self) -> str:
+        return self.__notification_settings
     
     def length_wrapper(self, length:int, plus_visible:bool = True) -> str:
         return hcode(f'{"+" if (length > 0 and plus_visible) else ""}{length}см')

@@ -2,6 +2,9 @@ from features.achievement.domain.achievement_manager import AchievementManager
 from features.achievement.data.models.achievement_dto import Event, Metric
 from features.user.data.repository.user_repository import IUserRepository
 from features.items.data.models.inventory_item_dto import InventoryItem
+from features.notifications.domain.notification_manager import NotificationManager
+from features.notifications.data.models.notification_dto import NotificationKind
+from features.game_engine.domain.energy_timer_sync import sync_energy_timer
 from core.utils.text_processing import TextProcessing as tp
 from features.battles.battle_unit_entity import BattleUnit
 from features.user.data.dtos.user_dto import User
@@ -176,18 +179,24 @@ class ItemsManager():
             return True
 
     async def energy_change_effect(self, user: User, target:User, item:InventoryItem, energy:int, quantity:int = 1) -> bool:
-            if (await self.user_repo.update(target, energy=user.energy + energy) 
+            ###Энергия меняется у цели, а не у применяющего — иначе предмет
+            ###на другом игроке списывался от устаревшего значения своего кэша
+            if (await self.user_repo.update(target, energy=target.energy + energy) 
                 and await self.user_repo.user_item_transaction(user, item, -quantity)):
+                await sync_energy_timer(target)
                 return True
     
     async def reset_dice_game_timer(self, user: User, target:User, item:InventoryItem) -> bool:
         if (await self.user_repo.update(target, last_dice_play=datetime.now() - timedelta(hours=1)) 
             and await self.user_repo.user_item_transaction(user, item, -1)):
+            ###Кулдаун сброшен — напоминание больше не актуально
+            await NotificationManager().cancel(target.tg_id, NotificationKind.DICE_READY)
             return True
         
     async def reset_pencil_timer(self, user: User, target:User, item:InventoryItem) -> bool:
         if (await self.user_repo.update(target, last_length_check=datetime.now() - timedelta(hours=24)) 
             and await self.user_repo.user_item_transaction(user, item, -1)):
+            await NotificationManager().cancel(target.tg_id, NotificationKind.PENCIL_READY)
             return True
         
     async def heal_effect(self, user: User, target:BattleUnit, item:InventoryItem, hp:int = 0) -> bool:

@@ -3,6 +3,8 @@ from features.battles.data.models.monster_stats_orm import MonsterStatsORM
 from features.user.data.repository.user_repository import IUserRepository
 from features.battles.battle_manager import BattleManager, BattlePhases
 from features.achievement.domain.achievement_manager import AchievementManager
+from features.notifications.domain.notification_manager import NotificationManager
+from features.notifications.data.models.notification_dto import NotificationKind
 from features.battles.battle_unit_entity import BattleUnit
 from features.achievement.data.models.achievement_dto import Event, Metric
 from features.user.data.dtos.user_dto import User
@@ -198,7 +200,12 @@ class GameController:
             )
 
         ###TODO:Можно объединить в один метод update_user
-        await self.user_repo.update(started_by, last_gladiators_bet=datetime.now())
+        bet_at = datetime.now()
+        await self.user_repo.update(started_by, last_gladiators_bet=bet_at)
+        ###Кулдаун арены стартует в момент расчёта боя, тем же значением,
+        ###что записано в last_gladiators_bet
+        await NotificationManager().schedule_cooldown(
+            started_by.tg_id, NotificationKind.ARENA_READY, bet_at)
 
         if winner and winner.bet_money > 0:
             ###Выплата без текста — mini app показывает награду отдельной

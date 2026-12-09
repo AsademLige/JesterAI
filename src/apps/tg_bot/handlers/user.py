@@ -1,12 +1,14 @@
 from features.game_engine.data.repository.gino_bot_settings_repository import GinoBotSettingsRepository
 from features.items.items_manager import ItemsManager, get_item_sell_price, get_instance_sell_price
-from core.services.api_to_bot_notifier.api_to_bot_notifier import ApiToBotNotifier
+from features.game_engine.data.repository.gino_energy_timer_repository import GinoEnergyTimerRepository
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from apps.tg_bot.keyboards.interactive_keyboard import InteractiveKeyboard
+from features.notifications.domain.notification_manager import NotificationManager
+from features.notifications.data.models.notification_dto import NotificationKind
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from features.items.data.models.inventory_item_dto import InventoryItem
 from core.consts.dictionary import Dictionary, group_inventory_items
-from apps.tg_bot.keyboards.callback_fabrics import InventoryCF
+from apps.tg_bot.keyboards.callback_fabrics import InventoryCF, NotificationSettingsCF
 from features.user.domain.user_manager import UserManager
 from features.achievement.domain.achievement_manager import AchievementManager
 from features.user.data.dtos.user_dto import User
@@ -19,7 +21,6 @@ from core.consts.config import Prefs
 from aiogram.enums import ParseMode
 from core.utils.utils import Utils
 from aiogram.types import Message
-from datetime import datetime
 from aiogram import Router, F
 from typing import List
 from aiogram import Bot
@@ -32,6 +33,8 @@ settings_repo = GinoBotSettingsRepository()
 repository:GinoUserRepository = GinoUserRepository()
 user_mr:UserManager = UserManager(repo=repository, settings_repo=settings_repo)
 items_mg:ItemsManager = ItemsManager(repository)
+energy_timers = GinoEnergyTimerRepository()
+notif_manager = NotificationManager()
 db = DataBase()
 rt = Router()
 
@@ -60,7 +63,7 @@ async def pencil_change(message: Message, state: FSMContext):
 ###Получение информации о пользователе
 @rt.message(StateFilter(None), Command(cn.me))
 async def user_information(message: Message, 
-                           state: FSMContext, api_to_bot_notifier:ApiToBotNotifier):
+                           state: FSMContext):
     await message.delete()
 
     settings:BotSettings = await settings_repo.get_settings(message.chat.id)
@@ -72,11 +75,11 @@ async def user_information(message: Message,
     user: User = await repository.get_user(message.from_user.id)
     await state.update_data(user=user)
 
-    timer = await api_to_bot_notifier.get_timer_from_api(user.tg_id)
-    restore_at = timer.get("restore_at") if timer else None
+    ###Срок восстановления энергии лежит в базе — читаем напрямую,
+    ###без запроса в API через Redis
+    restore_at = await energy_timers.get_restore_at(user.tg_id)
 
-    result = await user_mr.get_menu(user, message.chat.id, 
-                                    datetime.fromtimestamp(restore_at) if restore_at else None,
+    result = await user_mr.get_menu(user, message.chat.id, restore_at,
                                     achievements=await AchievementManager().summary(user))
 
     answer = await bot.send_message(message.chat.id, result["msg"],
@@ -84,6 +87,92 @@ async def user_information(message: Message,
                          parse_mode=ParseMode.HTML)
     
     await Utils.delete_old_message([answer], 60)
+
+###Настройки уведомлений: экран переживает /me-сообщение, поэтому отправляется
+###отдельным сообщением без автоудаления — иначе кнопки исчезнут под руками
+@rt.callback_query(NotificationSettingsCF.filter(F.action == "open"))
+async def on_notification_settings_open(callback: CallbackQuery, callback_data: NotificationSettingsCF, state: FSMContext):
+    state_data = await state.get_data()
+    if (not 'user' in state_data): return
+    user: User = state_data["user"]
+
+    if (user.tg_id != callback_data.user_id):
+        return
+
+    settings = await notif_manager.get_settings(user.tg_id)
+
+    try:
+        await callback.message.delete()
+    except Exception:
+        pass
+
+    await bot.send_message(callback.message.chat.id, dict.notification_settings(),
+                           reply_markup=interactive_kb.notification_settings_buttons(settings, user.tg_id),
+                           parse_mode=ParseMode.HTML)
+    await callback.answer()
+
+###Переключение одного уведомления
+@rt.callback_query(NotificationSettingsCF.filter(F.action == "toggle"))
+async def on_notification_settings_toggle(callback: CallbackQuery, callback_data: NotificationSettingsCF, state: FSMContext):
+    state_data = await state.get_data()
+    if (not 'user' in state_data): return
+    user: User = state_data["user"]
+
+    if (user.tg_id != callback_data.user_id):
+        return
+
+    try:
+        kind = NotificationKind(callback_data.kind)
+    except ValueError:
+        await callback.answer()
+        return
+
+    settings = await notif_manager.get_settings(user.tg_id)
+    await notif_manager.set_flag(user.tg_id, kind, not settings.enabled(kind))
+    settings = await notif_manager.get_settings(user.tg_id)
+
+    await callback.message.edit_reply_markup(
+        reply_markup=interactive_kb.notification_settings_buttons(settings, user.tg_id))
+    await callback.answer()
+
+###Включить/выключить все уведомления одной кнопкой
+@rt.callback_query(NotificationSettingsCF.filter(F.action == "all"))
+async def on_notification_settings_all(callback: CallbackQuery, callback_data: NotificationSettingsCF, state: FSMContext):
+    state_data = await state.get_data()
+    if (not 'user' in state_data): return
+    user: User = state_data["user"]
+
+    if (user.tg_id != callback_data.user_id):
+        return
+
+    settings = await notif_manager.get_settings(user.tg_id)
+    await notif_manager.set_all(user.tg_id, not settings.all_enabled())
+    settings = await notif_manager.get_settings(user.tg_id)
+
+    await callback.message.edit_reply_markup(
+        reply_markup=interactive_kb.notification_settings_buttons(settings, user.tg_id))
+    await callback.answer()
+
+###Возврат из настроек в /me
+@rt.callback_query(NotificationSettingsCF.filter(F.action == "back"))
+async def on_notification_settings_back(callback: CallbackQuery, callback_data: NotificationSettingsCF, state: FSMContext):
+    state_data = await state.get_data()
+    if (not 'user' in state_data): return
+
+    if (state_data["user"].tg_id != callback_data.user_id):
+        return
+
+    user: User = await repository.get_user(callback.from_user.id)
+    await state.update_data(user=user)
+
+    restore_at = await energy_timers.get_restore_at(user.tg_id)
+    result = await user_mr.get_menu(user, callback.message.chat.id, restore_at,
+                                    achievements=await AchievementManager().summary(user))
+
+    await callback.message.edit_text(result["msg"],
+                                     reply_markup=interactive_kb.user_information_buttons(user),
+                                     parse_mode=ParseMode.HTML)
+    await callback.answer()
 
 ###Открытие инвентаря
 @rt.callback_query(InventoryCF.filter(F.action == "inventory"))

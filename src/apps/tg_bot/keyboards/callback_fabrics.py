@@ -81,3 +81,8 @@ class LeaderboardCF(CallbackData, prefix="fab_leaderboard"):
     action: str
     kind: str = "length"
     period: str = "week"
+
+class NotificationSettingsCF(CallbackData, prefix="fab_notif_settings"):
+    action: str
+    kind: Optional[str] = None
+    user_id: Optional[int] = None

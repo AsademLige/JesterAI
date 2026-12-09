@@ -12,6 +12,7 @@ import apps.tg_bot.handlers.edit_sticker_set as edit_sticker_set
 from core.services.apscheduler.scheduler_main import Scheduler
 from core.services.data_base.db_model import on_startup
 from features.achievement.domain.achievement_manager import AchievementManager
+from features.notifications.domain.notification_manager import NotificationManager
 from features.raid.domain.raid_manager import RaidManager
 import apps.tg_bot.handlers.interactive as interactive
 import apps.tg_bot.handlers.bestiary as bestiary
@@ -85,6 +86,9 @@ async def main():
     await AchievementManager().sync_catalog()
     RaidManager().bind_notifier(TelegramNotificationProvider(bot))
     RaidManager().bind_broadcaster(raid_broadcast)
+    ###Очередь уведомлений кулдаунов пополняют оба процесса, а рассылает только бот
+    NotificationManager().bind_notifier(TelegramNotificationProvider(bot))
+    asyncio.create_task(NotificationManager().dispatch_loop())
     api_to_bot_notifier.bind_broadcaster(raid_broadcast)
     dp['api_to_bot_notifier'] = api_to_bot_notifier
     await dict.init()

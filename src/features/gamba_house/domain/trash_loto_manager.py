@@ -2,6 +2,7 @@ from features.gamba_house.data.repository.gino_winners_log_repository import Gin
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.achievement.domain.achievement_manager import AchievementManager
 from features.achievement.data.models.achievement_dto import Event
+from features.game_engine.domain.energy_timer_sync import sync_energy_timer
 from core.providers.random_provider import IRandomProvider
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
@@ -95,6 +96,9 @@ class TrashLotoManager:
                                 trash_loto_money_wins=user.trash_loto_money_wins + award,
                                 trash_loto_length_wins=user.trash_loto_length_wins + length,
                                 trash_loto_jackpots=user.trash_loto_jackpots + (1 if is_jackpot else 0))
+
+        if energy:
+            await sync_energy_timer(user)
 
         await AchievementManager().notify(user, Event.LOTO_SPIN, chat_id=chat_id)
         

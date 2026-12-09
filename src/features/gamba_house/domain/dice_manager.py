@@ -2,6 +2,8 @@ from features.gamba_house.data.repository.gino_winners_log_repository import Gin
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.achievement.domain.achievement_manager import AchievementManager
 from features.achievement.data.models.achievement_dto import Event
+from features.notifications.domain.notification_manager import NotificationManager
+from features.notifications.data.models.notification_dto import NotificationKind
 from src.core.providers.random_provider import IRandomProvider
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
@@ -31,18 +33,25 @@ class DiceGameManager:
         is_major_win = result == 7 and action == "equal"
         
         award = 15 if is_minor_win else (35 if is_major_win else 0)
-        
+
+        played_at = datetime.now()
+
         if award > 0:
-            await self.user_repo.update(user, money=user.money + award,
+            updated = await self.user_repo.update(user, money=user.money + award,
                                         dice_games=user.dice_games + 1,
-                                        last_dice_play=datetime.now(),
+                                        last_dice_play=played_at,
                                         dice_minor_wins=user.dice_minor_wins + (1 if is_minor_win else 0),
                                         dice_major_wins=user.dice_major_wins + (1 if is_major_win else 0))
             
             await self.winners_log_repo.add_win_log(user.id, event_type=4 if is_minor_win else 5, money=award)
         else:
-            await self.user_repo.update(user, dice_games=user.dice_games + 1,
-                                        last_dice_play=datetime.now())
+            updated = await self.user_repo.update(user, dice_games=user.dice_games + 1,
+                                        last_dice_play=played_at)
+
+        ###Уведомление ставится тем же значением, что записано в last_dice_play:
+        ###диспетчер сверит их перед отправкой
+        if updated:
+            await NotificationManager().schedule_cooldown(user.tg_id, NotificationKind.DICE_READY, played_at)
 
         await AchievementManager().notify(user, Event.DICE_END, chat_id=chat_id)
 
