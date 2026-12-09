@@ -363,6 +363,12 @@ class Dictionary():
     length_add_target:str = "💊 {{user_link1}} взял {{item_title}} и увеличил у {{user_link2}} {{pencil_accu}} на {{length}}!"
     length_add:str = "💊 {{user_link1}} взял {{item_title}} и увеличил {{pencil_accu}} на {{length}}!"
 
+    length_spoiled_target:str = "🤢 {{user_link1}} сунул {{user_link2}} <code>{{item_title}}</code>, но {{spoiled}} шт. оказались просрочены — {{pencil_accu}} изменился на {{length}}!"
+    length_spoiled:str = "🤢 {{user_link1}} принял {{item_title}}, но {{spoiled}} шт. оказались просрочены — {{pencil_accu}} изменился на {{length}}!"
+
+    energy_spoiled_target:str = "🤢 {{user_link1}} сунул {{user_link2}} <code>{{item_title}}</code>, но {{spoiled}} шт. оказались просрочены — энергия изменилась на {{energy}}!"
+    energy_spoiled:str = "🤢 {{user_link1}} принял {{item_title}}, но {{spoiled}} шт. оказались просрочены — энергия изменилась на {{energy}}!"
+
     private_messages_restriction:str = "🚧 такое тебе(🤡) тут делать ПОКА ЧТО запрещено 🚧"
 
     __user_link_m2 : str = '[{{full_name}}](tg://user?id={{tg_id}})'
