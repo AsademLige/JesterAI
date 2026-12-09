@@ -9,6 +9,7 @@ from core.utils.text_processing import TextProcessing as tp
 from features.battles.battle_unit_entity import BattleUnit
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
+from core.consts.consts import Consts
 from datetime import datetime, timedelta
 from typing import List, Optional, Tuple
 from core.data.data_base import DataBase
@@ -82,25 +83,39 @@ class ItemsManager():
                 usage_result += f"{tp.text_replacement(message, args, recursive_parse_args=True)}\n"
 
         if (ItemActions.energy.name in effects):
-            energy:int = Utils.try_parse_int(effects[ItemActions.energy.name]) * quantity
+            energy_per_unit:int = Utils.try_parse_int(effects[ItemActions.energy.name])
+            spoiled:int = self.__roll_spoiled(quantity)
+            energy:int = energy_per_unit * (quantity - spoiled) - energy_per_unit * spoiled
             await self.energy_change_effect(user, target if target else user, item, energy, quantity)
             args = {"user_link1":user_link, 
                     "user_link2":target_link,
                     "item_title":f"<code>{item.title}</code>",
                     "energy": energy,
+                    "spoiled": spoiled,
                     **self.dict.random_member()}
-            message = self.dict.energy_add_target if target else self.dict.energy_add
+            if spoiled:
+                harmful_hit = harmful_hit or energy < 0
+                message = self.dict.energy_spoiled_target if target else self.dict.energy_spoiled
+            else:
+                message = self.dict.energy_add_target if target else self.dict.energy_add
             usage_result += f"{tp.text_replacement(message,args, recursive_parse_args=True)}\n"
             
         if (ItemActions.add_length.name in effects):
-            length:int = Utils.try_parse_int(effects[ItemActions.add_length.name]) * quantity
+            length_per_unit:int = Utils.try_parse_int(effects[ItemActions.add_length.name])
+            spoiled:int = self.__roll_spoiled(quantity)
+            length:int = length_per_unit * (quantity - spoiled) - length_per_unit * spoiled
             await self.length_change_effect(user, target if target else user, item, length, quantity)
             args = {"user_link1":user_link,
                     "user_link2":target_link,
                     "item_title":f"<code>{item.title}</code>",
                     "length": self.dict.length_wrapper(length),
+                    "spoiled": spoiled,
                     **self.dict.random_member()}
-            message = self.dict.length_add_target if target else self.dict.length_add
+            if spoiled:
+                harmful_hit = harmful_hit or length < 0
+                message = self.dict.length_spoiled_target if target else self.dict.length_spoiled
+            else:
+                message = self.dict.length_add_target if target else self.dict.length_add
             usage_result += f"{tp.text_replacement(message,args, recursive_parse_args=True)}\n"
 
         if (ItemActions.pencil_timer_decresc.name in effects and
@@ -173,8 +188,15 @@ class ItemsManager():
         return description
 
     
+    def __roll_spoiled(self, quantity:int) -> int:
+        """Независимый бросок просрочки на каждую штуку пачки."""
+        if Consts.ITEM_SPOILAGE_CHANCE <= 0:
+            return 0
+        return sum(1 for _ in range(quantity)
+                   if random.random() < Consts.ITEM_SPOILAGE_CHANCE)
+
     async def length_change_effect(self, user: User, target:User, item:InventoryItem, length_change:int, quantity:int = 1) -> bool:
-        if (await self.user_repo.update(target, length=user.length + length_change) 
+        if (await self.user_repo.update(target, length=target.length + length_change) 
             and await self.user_repo.user_item_transaction(user, item, -quantity)):
             return True
 
