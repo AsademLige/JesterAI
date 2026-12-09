@@ -1,6 +1,6 @@
 from features.items.data.models.inventory_item_dto import InventoryItem
-from pydantic import BaseModel, ConfigDict, Field
-from typing import List, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Any, List, Optional
 from datetime import datetime
 
 class User(BaseModel):
@@ -13,7 +13,7 @@ class User(BaseModel):
     tg_name: Optional[str] = None
     utf8_icon: Optional[str] = None
     custom_title: Optional[str] = None
-    chat_id: int
+    chat_id: Optional[int] = None
     money: int
     energy: int
     role_id: Optional[int] = None
@@ -21,10 +21,9 @@ class User(BaseModel):
     
     last_daily_draw_winner: Optional[bool] = None
     last_gladiators_bet: Optional[datetime] = None
-    last_boss_hunt: Optional[datetime] = None
+    last_raid_attack: Optional[datetime] = None
     last_length_check: Optional[datetime] = None
     last_dice_play: Optional[datetime] = None
-    last_hunt: Optional[datetime] = None
     
     trash_loto_money_wins: int = 0
     trash_loto_spins: int = 0
@@ -47,3 +46,13 @@ class User(BaseModel):
     inventory: List[InventoryItem] = Field(default_factory=list)
 
     relations:dict[int, int] = {}
+
+    @field_validator("length", "money", "energy", mode="before")
+    @classmethod
+    def normalize_nullable_numbers(cls, value: Any) -> Any:
+        return 0 if value is None else value
+
+    @field_validator("is_bot", mode="before")
+    @classmethod
+    def normalize_nullable_is_bot(cls, value: Any) -> Any:
+        return False if value is None else value

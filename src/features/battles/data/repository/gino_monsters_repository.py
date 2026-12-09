@@ -2,11 +2,22 @@ from features.battles.data.repository.monsters_repository import IMonstersReposi
 from features.battles.data.models.monster_stats_orm import MonsterStatsORM
 from features.battles.data.models.monster_orm import MonsterORM
 from features.battles.data.models.monster_dto import Monster
+from features.battles.battle_unit_entity import MonsterTags
 from core.utils.app_herald import AppHerald
 from core.consts.config import Prefs
 from typing import Any, Dict, List, Optional
-from sqlalchemy import func
+from sqlalchemy import func, not_
 import logging
+
+
+def visible_monsters():
+    """Монстры, которых игрок способен встретить и занести в бестиарий.
+
+    Рейдовые боссы отсекаются тем же сравнением подстрокой, которым их ищут,
+    иначе составной тег прошёл бы фильтр. coalesce обязателен: NULL не сравним,
+    и NOT NULL выкинул бы из списка всех монстров без тега.
+    """
+    return not_(func.coalesce(MonsterORM.tag, "").ilike(f"%{MonsterTags.RAID.value}%"))
 
 class GinoMonstersRepository(IMonstersRepository):
     _instance = None

@@ -44,6 +44,8 @@ class MemberStand(Enum):
 class MonsterTags(Enum):
     MOB = "mob"
     BOSS = "boss"
+    ###Рейдовый босс: в лесу не встречается, в бестиарий не попадает
+    RAID = "raid"
 
 
 class BattleUnit():

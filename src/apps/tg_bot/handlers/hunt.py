@@ -59,8 +59,9 @@ async def hunt_init(callback_query: CallbackQuery, bot_name:str):
     except:
         pass
 
-    link_message = await bot.send_message(callback_query.message.chat.id,
-            f"🏹 <a href='https://t.me/{bot_name}/hunting?startapp={message.chat.id}'>В воздухе витает чей-то запах...</a>",
+    app_url = f"https://t.me/{bot_name}/hunting?startapp={message.chat.id}"
+    link_message = await bot.send_message(message.chat.id,
+            f"🏹 <a href='{app_url}'>Выходим на след опасной твари</a>",
             link_preview_options=LinkPreviewOptions(
                 is_disabled=False,
                 prefer_large_media=True,

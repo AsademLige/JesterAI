@@ -2,6 +2,7 @@ from features.game_engine.data.repository.bot_settings_repository import IBotSet
 from features.store.data.repository.store_repository import IStoreRepository
 from apscheduler.schedulers.asyncio import AsyncIOScheduler, BaseScheduler
 from features.user.data.repository.user_repository import IUserRepository
+from features.raid.domain.raid_manager import RAID_SPAWN_CRON_DAYS, RAID_SPAWN_HOUR
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from core.services.apscheduler.global_jobs import GlobalJobs
@@ -101,6 +102,12 @@ class Scheduler():
     async def run_weekly_newspaper(self):
         await self.game_core.weekly_newspaper(self.notifier)
 
+    async def run_raid_spawn(self):
+        await self.game_core.raid_spawn()
+
+    async def run_raid_expire(self):
+        await self.game_core.raid_expire()
+
     async def init(self, scheduler: BaseScheduler):
         if Scheduler._lock is None:
             Scheduler._lock = asyncio.Lock()
@@ -122,6 +129,16 @@ class Scheduler():
         scheduler.add_job(self.run_weekly_newspaper, 'cron', id='weekly_newspaper', 
                                replace_existing=True, misfire_grace_time=15,
                                day_of_week='sun', hour=19, minute=00)
+
+        scheduler.add_job(self.run_raid_spawn, 'cron', id='raid_spawn', 
+                               replace_existing=True, misfire_grace_time=15,
+                               day_of_week=RAID_SPAWN_CRON_DAYS, hour=RAID_SPAWN_HOUR, minute=00)
+
+        # Ежедневно: закрывает рейд, чьи сутки истекли. Свежий рейд, заспавненный
+        # пятью минутами ранее, защищён проверкой is_open внутри expire().
+        scheduler.add_job(self.run_raid_expire, 'cron', id='raid_expire', 
+                               replace_existing=True, misfire_grace_time=15,
+                               hour=14, minute=5)
         
         # self.scheduler.add_job(
         #     BotSchedulerJobs.event_trigger, 

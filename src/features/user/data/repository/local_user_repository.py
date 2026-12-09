@@ -141,7 +141,6 @@ class LocalUserRepository(IUserRepository):
             last_length_check=datetime.datetime.now() - datetime.timedelta(days=30),
             last_dice_play=datetime.datetime.now() - datetime.timedelta(days=30),
             last_gladiators_bet=datetime.datetime.now() - datetime.timedelta(days=30),
-            last_hunt=datetime.datetime.now() - datetime.timedelta(days=30),
             chat_id=chat_id,
             energy=10,
             money=20,

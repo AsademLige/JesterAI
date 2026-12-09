@@ -58,6 +58,7 @@ class Metric():
     DRAW_WIN = "ctx.draw_win"
     STICKER_RECOGNIZED = "ctx.sticker_recognized"
     PURCHASE = "ctx.purchase"
+    RAID_TOP_DAMAGE = "ctx.raid_top_damage"
 
     @staticmethod
     def is_instant(metric: str) -> bool:
@@ -68,6 +69,7 @@ class Metric():
 class Event():
     """Точки, из которых бот сообщает менеджменту о прогрессе."""
     HUNT_END = "hunt_end"
+    RAID_END = "raid_end"
     FISH_FINISH = "fish_finish"
     LOTO_SPIN = "loto_spin"
     DICE_END = "dice_end"

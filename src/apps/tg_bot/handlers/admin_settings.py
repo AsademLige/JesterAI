@@ -3,7 +3,8 @@ from features.game_engine.data.models.bot_settings_dto import BotSettings
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.store.data.repository.gino_store_repository import GinoStoreRepository
 from apps.tg_bot.keyboards.system_keyboard import SystemKeyboard, ADMIN_TOGGLE_FIELDS
-from apps.tg_bot.keyboards.callback_fabrics import AdminSettingsCF, JobsCF
+from apps.tg_bot.keyboards.callback_fabrics import AdminSettingsCF, AdminRaidCF, JobsCF
+from features.raid.domain.raid_manager import RaidManager
 from core.services.apscheduler.scheduler_main import Scheduler
 from apps.tg_bot.states.system import AdminSettings
 from aiogram.types import Message, CallbackQuery
@@ -14,6 +15,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.enums import ParseMode
 from apscheduler.job import Job
 from typing import List
+from html import escape
 import asyncio
 
 from aiogram import Router, F
@@ -29,7 +31,8 @@ rt = Router()
 ADMIN_MENU_TEXT:str = "<blockquote>🛠 Панель управления бота</blockquote>\n"\
                       "🗑 <b>Сброс кэша</b> - очистит кэши пользователей, настроек чатов и магазина\n"\
                       "💬 <b>Настройки чатов</b> - включение/выключение событий и фич по чатам\n"\
-                      "📅 <b>События</b> - список запланированных задач и их вызов"
+                      "📅 <b>События</b> - список запланированных задач и их вызов\n"\
+                      "<b>Рейд</b> - запуск, завершение и лечение босса"
 
 
 def chat_settings_text(settings: BotSettings) -> str:
@@ -177,6 +180,117 @@ async def evaluate_job(callback: CallbackQuery, callback_data: JobsCF, state: FS
         await show_main_menu(callback, state)
     elif (callback_data.action == "back"):
         await show_main_menu(callback, state)
+
+async def render_raid_menu(callback: CallbackQuery, state: FSMContext, notice: str = ""):
+    manager = RaidManager()
+    run = await manager.raids.get_active_run()
+    text = "<blockquote><b>Управление рейдом</b></blockquote>\n"
+    if notice:
+        text += f"{escape(notice, quote=False)}\n\n"
+    if run is None:
+        text += "Активного рейда нет."
+    else:
+        monsters = await manager.monsters.get_monsters_by_ids([run.monster_id])
+        name = monsters[0].name if monsters else f"Монстр #{run.monster_id}"
+        healing = "использовано" if run.healed else "ещё не использовано"
+        status = "идёт" if run.is_open else "время вышло, ожидает завершения"
+        text += (
+            f"<b>{escape(name, quote=False)}</b>\n"
+            f"Рейд #{run.id}: {status}\n"
+            f"Здоровье: <b>{run.current_hp:,} / {run.max_hp:,}</b>\n"
+            f"Участников: {await manager.raids.count_participants(run.id)}\n"
+            f"Окончание: <code>{run.deadline:%d.%m.%Y %H:%M}</code>\n"
+            f"Одноразовое лечение: {healing}."
+        )
+    markup = system_kb.admin_raid_menu(run)
+    await state.set_state(AdminSettings.main)
+    if callback.message.html_text != text or callback.message.reply_markup != markup:
+        await callback.message.edit_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
+
+
+@rt.callback_query(AdminSettingsCF.filter(F.action == "raid"))
+async def show_raid(callback: CallbackQuery, state: FSMContext):
+    if not await is_authorized(callback):
+        return
+    await callback.answer()
+    await render_raid_menu(callback, state)
+
+
+@rt.callback_query(AdminRaidCF.filter())
+async def manage_raid(callback: CallbackQuery, callback_data: AdminRaidCF, state: FSMContext):
+    if not await is_authorized(callback):
+        return
+    action = callback_data.action
+    if action not in ("spawn", "victory", "finish", "heal"):
+        await callback.answer("Неизвестное действие", show_alert=True)
+        return
+
+    manager = RaidManager()
+    run = await manager.raids.get_active_run()
+    if callback_data.run_id != (run.id if run else None):
+        await callback.answer("Рейд уже изменился. Панель обновлена.", show_alert=True)
+        await render_raid_menu(callback, state)
+        return
+
+    if action == "spawn" and run is not None and run.is_open:
+        await callback.answer("Сначала завершите текущий рейд.", show_alert=True)
+        return
+    if action in ("victory", "finish", "heal") and run is None:
+        await callback.answer("Активного рейда нет.", show_alert=True)
+        return
+
+    if action == "spawn":
+        text = "Запустить новый рейд по текущим настройкам? Объявление уйдёт в чаты."
+    elif action == "victory":
+        text = (
+            f"Завершить рейд #{run.id} победой?\n\n"
+            "Босс будет повержен, участники получат обычные награды. "
+            "Сложность следующего рейда пересчитается по правилу победы. "
+            "Итоги с уроном участников уйдут в чаты."
+        )
+    elif action == "finish":
+        text = (
+            f"Завершить рейд #{run.id} поражением?\n\n"
+            "Наград и штрафа не будет. Сложность следующего рейда пересчитается "
+            "по правилу неудачного рейда. Объявление уйдёт в чаты."
+        )
+    else:
+        if not run.is_open or run.healed or run.current_hp >= run.max_hp:
+            await callback.answer("Лечение недоступно: рейд закрыт, босс здоров или уже лечился.", show_alert=True)
+            await render_raid_menu(callback, state)
+            return
+        config = await manager.raids.get_config()
+        if config is None:
+            await callback.answer("Настройки рейда недоступны.", show_alert=True)
+            return
+        amount = min(config.heal_amount(run.max_hp), run.max_hp - run.current_hp)
+        text = (
+            f"Полечить босса рейда #{run.id} на {amount:,} здоровья?\n\n"
+            "Это использует единственное лечение за рейд, включая автоматическое. "
+            "Порог урона и времени не проверяется. Объявление уйдёт в чаты."
+        )
+
+    await callback.answer()
+    if not callback_data.confirmed:
+        markup = system_kb.admin_raid_confirm(action, callback_data.run_id)
+        if callback.message.html_text != text or callback.message.reply_markup != markup:
+            await callback.message.edit_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
+        return
+
+    if action == "spawn":
+        result = await manager.spawn()
+        notice = f"Рейд #{result.id} запущен." if result else "Не удалось запустить рейд. Проверьте настройки и наличие босса."
+    elif action == "victory":
+        result = await manager.kill(run.id)
+        notice = f"Рейд #{result.id} завершён победой." if result else "Рейд уже закрыт или завершение не удалось."
+    elif action == "finish":
+        result = await manager.expire(run, force=True)
+        notice = f"Рейд #{result.id} завершён без наград." if result else "Рейд уже закрыт или завершение не удалось."
+    else:
+        result = await manager.heal(run.id)
+        notice = f"Босс восстановил {result.heal_amount:,} здоровья." if result else "Лечение не выполнено: состояние рейда изменилось или произошла ошибка."
+    await render_raid_menu(callback, state, notice)
+
 
 ###Возврат в главное меню
 async def show_main_menu(callback: CallbackQuery, state: FSMContext):

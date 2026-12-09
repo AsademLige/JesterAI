@@ -232,12 +232,6 @@ class GameController:
                 started_by,
                 money=started_by.money + status[2].inventory[1],
                 good_hunting_count=started_by.good_hunting_count + 1,
-                last_hunt=datetime.now(),
-                last_boss_hunt=(
-                    datetime.now() + timedelta(hours=12)
-                    if monster.is_boss
-                    else started_by.last_boss_hunt
-                ),
             ):
                 from core.consts.dictionary import Dictionary
 
@@ -259,15 +253,11 @@ class GameController:
                 )
             else:
                 return f"Ой, ошибочка вышла..."
-        elif status[2].is_mob or status[2].is_boss:
-            await self.user_repo.update(started_by, last_hunt=datetime.now())
         return ""
 
     async def escape_battle(self, member: User) -> Optional[str]:
         if member.tg_id in self.started_battles:
             status: str = self.started_battles[member.tg_id].escape()
-            monster: BattleUnit = self.started_battles[member.tg_id].get_opponent()
-            await self.user_repo.update(member, last_hunt=datetime.now())
             await self.delete_battle(member.tg_id, False)
             return status
         else:

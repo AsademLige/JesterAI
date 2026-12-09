@@ -10,6 +10,7 @@ from features.items.data.models.store_item_dto import StoreItem
 from core.services.newspaper.humor_provider import HumorProvider
 from features.achievement.domain.achievement_manager import AchievementManager
 from features.achievement.data.models.achievement_dto import Event, Metric
+from features.raid.domain.raid_manager import RaidManager
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
 from core.utils.app_herald import AppHerald
@@ -246,5 +247,24 @@ class GlobalJobs():
 
         except Exception as e:
             self.logger.send_log("apscheduler", logging.WARNING, f"warehouse_update - {e}")
+
+    async def raid_spawn(self):
+        """
+        Заспавнить рейдового босса. Рассылку по чатам RaidManager делает сам
+        через привязанный бродкастер, поэтому notifier_func здесь не нужен.
+        """
+        try:
+            await RaidManager().spawn()
+        except Exception as e:
+            self.logger.send_log("apscheduler", logging.WARNING, f"raid_spawn - {e}")
+
+    async def raid_expire(self):
+        """
+        Закрыть рейд, который не убили за сутки, и облегчить следующего босса.
+        """
+        try:
+            await RaidManager().expire()
+        except Exception as e:
+            self.logger.send_log("apscheduler", logging.WARNING, f"raid_expire - {e}")
 
                 

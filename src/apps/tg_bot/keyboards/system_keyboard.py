@@ -1,11 +1,12 @@
-from apps.tg_bot.keyboards.callback_fabrics import HelpCF, JobsCF, AdminSettingsCF
+from apps.tg_bot.keyboards.callback_fabrics import HelpCF, JobsCF, AdminSettingsCF, AdminRaidCF
+from features.raid.data.models.raid_dto import RaidRun
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.types import InlineKeyboardMarkup
-from core.consts.dictionary import Dictionary
+from core.consts.dictionary import HELP_SECTIONS, Dictionary
 from core.consts.config import Prefs
 from apscheduler.job import Job
-from typing import List
+from typing import List, Optional
 
 prefs = Prefs()
 dict = Dictionary()
@@ -25,23 +26,29 @@ class SystemKeyboard():
 
     def help_btns(self) -> InlineKeyboardMarkup:
         builder = InlineKeyboardBuilder()
-            
-        builder.button(text="⚔️ Охота",
-            callback_data=HelpCF(action="hunt"))
-        
-        builder.button(text=dict.exit,
-            callback_data=HelpCF(action="exit"))
-        
-        builder.adjust(2)
-        
-        return builder.as_markup()
-    
-    def help_hunt_btns(self) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+
+        for action, title, _ in HELP_SECTIONS:
+            builder.button(text=title,
+                callback_data=HelpCF(action=action))
 
         builder.button(text=dict.exit,
             callback_data=HelpCF(action="exit"))
-        
+
+        builder.adjust(2)
+
+        return builder.as_markup()
+    
+    def help_section_btns(self) -> InlineKeyboardMarkup:
+        builder = InlineKeyboardBuilder()
+
+        builder.button(text=dict.back,
+            callback_data=HelpCF(action="menu"))
+
+        builder.button(text=dict.exit,
+            callback_data=HelpCF(action="exit"))
+
+        builder.adjust(2)
+
         return builder.as_markup()
 
     def jobs_list_button(self, jobs: List[Job]) -> InlineKeyboardMarkup:
@@ -83,11 +90,40 @@ class SystemKeyboard():
         builder.button(text="📅 События",
             callback_data=AdminSettingsCF(action="jobs"))
 
+        builder.button(text="Рейд",
+            callback_data=AdminSettingsCF(action="raid"))
+
         builder.button(text=dict.exit,
             callback_data=AdminSettingsCF(action="exit"))
         
         builder.adjust(1)
         
+        return builder.as_markup()
+
+    def admin_raid_menu(self, run: Optional[RaidRun]) -> InlineKeyboardMarkup:
+        builder = InlineKeyboardBuilder()
+        if run is None or not run.is_open:
+            builder.button(text="Запустить новый рейд",
+                callback_data=AdminRaidCF(action="spawn", run_id=run.id if run else None))
+        if run is not None:
+            builder.button(text="Завершить победой",
+                callback_data=AdminRaidCF(action="victory", run_id=run.id))
+            builder.button(text="Завершить поражением",
+                callback_data=AdminRaidCF(action="finish", run_id=run.id))
+            if run.is_open and not run.healed and run.current_hp < run.max_hp:
+                builder.button(text="Полечить босса",
+                    callback_data=AdminRaidCF(action="heal", run_id=run.id))
+        builder.button(text="Обновить", callback_data=AdminSettingsCF(action="raid"))
+        builder.button(text=dict.back, callback_data=AdminSettingsCF(action="back"))
+        builder.adjust(1)
+        return builder.as_markup()
+
+    def admin_raid_confirm(self, action: str, run_id: Optional[int]) -> InlineKeyboardMarkup:
+        builder = InlineKeyboardBuilder()
+        builder.button(text="Подтвердить",
+            callback_data=AdminRaidCF(action=action, run_id=run_id, confirmed=True))
+        builder.button(text="Отмена", callback_data=AdminSettingsCF(action="raid"))
+        builder.adjust(2)
         return builder.as_markup()
     
     def admin_chat_list(self, settings: List[BotSettings]) -> InlineKeyboardMarkup:
