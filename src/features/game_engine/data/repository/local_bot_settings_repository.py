@@ -1,6 +1,6 @@
 from features.game_engine.data.repository.bot_settings_repository import IBotSettingsRepository
 from features.game_engine.data.models.bot_settings_dto import BotSettings
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from pathlib import Path
 
 class LocalBotSettingsRepository(IBotSettingsRepository):
@@ -42,6 +42,13 @@ class LocalBotSettingsRepository(IBotSettingsRepository):
 
         return new_settings
         
+    async def get_settings_if_exists(self, chat_id:int) -> Optional[BotSettings]:
+        file_path = self.snapshot_dir / f"{chat_id}.json"
+        if (not file_path.exists()): return None
+
+        with open(file_path, "r", encoding="utf-8") as f:
+            return BotSettings.model_validate_json(f.read())
+
     async def update_settings_by_chat_id(self, chat_id:int, args:Dict[str, Any] = {}) -> bool:
         pass
 

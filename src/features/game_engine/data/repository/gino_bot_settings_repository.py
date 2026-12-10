@@ -96,6 +96,22 @@ class GinoBotSettingsRepository(IBotSettingsRepository):
             self.logger.send_log("settings_repo", logging.ERROR, f"settings get error: {error}")
             return None
         
+    async def get_settings_if_exists(self, chat_id:int) -> Optional[BotSettings]:
+        try:
+            cache_settings = self._get_cache_settings(chat_id)
+            if (cache_settings): return cache_settings
+
+            settings_db:Optional[BotSettingsORM] = await BotSettingsORM.query.where(BotSettingsORM.chat_id == chat_id).gino.first()
+            if (settings_db is None): return None
+
+            settings = BotSettings.model_validate(settings_db)
+            self._add_to_cache(settings)
+
+            return settings
+        except Exception as error:
+            self.logger.send_log("settings_repo", logging.ERROR, f"settings get error: {error}")
+            return None
+
     async def update_settings_by_chat_id(self, chat_id:int, args:Dict[str, Any] = {}) -> bool:
         try:
             query = BotSettingsORM.update.values(**args).where(BotSettingsORM.chat_id == chat_id)

@@ -15,3 +15,4 @@ class BotSettingsORM(BaseModel):
     hub_enabled = sa.Column(sa.Boolean)
     pencil_enabled = sa.Column(sa.Boolean)
     gamba_house_enabled = sa.Column(sa.Boolean)
+    maintenance_enabled = sa.Column(sa.Boolean)

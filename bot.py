@@ -7,6 +7,7 @@ from features.user.data.repository.gino_user_repository import GinoUserRepositor
 from apps.tg_bot.providers.scheduler_provider import SchedulerTelegramProvider
 from apps.tg_bot.providers.notification_provider import TelegramNotificationProvider
 from apps.tg_bot.middlewares.captcha_middleware import CaptchaMiddleware
+from apps.tg_bot.middlewares.maintenance_middleware import MaintenanceMiddleware
 import apps.tg_bot.handlers.create_sticker_set as create_sticker_set
 import apps.tg_bot.handlers.edit_sticker_set as edit_sticker_set
 from core.services.apscheduler.scheduler_main import Scheduler
@@ -79,6 +80,8 @@ async def main():
                       ### поэтому находиться выше
                       start.rt, 
                       )
+    dp.message.outer_middleware(MaintenanceMiddleware())
+    dp.callback_query.outer_middleware(MaintenanceMiddleware())
     dp.message.outer_middleware(RegistrationMiddleware())
     dp.message.outer_middleware(CaptchaMiddleware())
     await on_startup(dp)

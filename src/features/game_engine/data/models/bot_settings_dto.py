@@ -19,3 +19,5 @@ class BotSettings(BaseModel):
     hub_enabled:bool = True
     pencil_enabled:bool = True
     gamba_house_enabled:bool = True
+    ###Техработы: мидлвар перехватывает весь явный ввод в этом чате
+    maintenance_enabled:bool = False

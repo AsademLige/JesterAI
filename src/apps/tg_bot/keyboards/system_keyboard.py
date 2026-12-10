@@ -13,6 +13,7 @@ dict = Dictionary()
 
 ###Поля BotSettings, доступные для вкл/выкл в админ-панели
 ADMIN_TOGGLE_FIELDS:List[tuple] = [
+    ("maintenance_enabled", "🚧 Техработы"),
     ("events_enabled", "📅 События"),
     ("me_enabled", "ℹ️ /me"),
     ("hub_enabled", "🪧 /hub"),
