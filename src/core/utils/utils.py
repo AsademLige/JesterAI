@@ -4,6 +4,20 @@ from aiogram.types import Message
 import asyncio
 
 class Utils():
+    ###Незавершённые фоновые задачи держим в ссылке: иначе их соберёт мусорщик
+    _tasks:set = set()
+
+    @staticmethod
+    def spawn(coro) -> asyncio.Task:
+        """Запустить корутину в фоне.
+
+        Хендлеру не нужно спать весь срок автоудаления внутри апдейта: иначе всё,
+        что идёт после (ответ игроку, answer на кнопке), запаздывает на эту задержку."""
+        task:asyncio.Task = asyncio.create_task(coro)
+        Utils._tasks.add(task)
+        task.add_done_callback(Utils._tasks.discard)
+        return task
+
     @staticmethod
     async def delete_old_message(messages:List[Message], delay:int = 3) -> bool:
         success:bool = True

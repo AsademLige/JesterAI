@@ -118,8 +118,8 @@ async def raid_init(callback_query: CallbackQuery, state: SSLContext, bot_name:s
             ),
             parse_mode=ParseMode.HTML)
 
-    await Utils.delete_old_message([link_message], 10)
     await callback_query.answer()
+    Utils.spawn(Utils.delete_old_message([link_message], 10))
 
 ###Зал славы — таблицы лидеров
 @rt.callback_query(StateFilter(None), F.data == "hub_hall_of_fame")

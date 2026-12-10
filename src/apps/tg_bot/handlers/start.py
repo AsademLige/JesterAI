@@ -35,10 +35,10 @@ async def start_handler(message: Message):
 ### Что умеет бот
 @rt.message(StateFilter(None), Command(cn.help))
 async def help_handler(message: Message):
-    await Utils.delete_old_message([message], 5)
     await message.answer(dict.help_intro(), 
                          reply_markup=system_kb.help_btns(),
                          parse_mode=ParseMode.HTML)
+    Utils.spawn(Utils.delete_old_message([message], 5))
 
 ###Меню разделов справки
 @rt.callback_query(HelpCF.filter(F.action == "menu"))

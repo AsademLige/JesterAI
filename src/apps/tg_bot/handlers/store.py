@@ -26,6 +26,9 @@ store_repo:GinoStoreRepository = GinoStoreRepository()
 store_kb = StoreKeyboard()
 rt = Router()
 
+###Сколько живёт экран магазина до прощального сообщения
+STORE_WINDOW_SECONDS:int = 60
+
 @rt.callback_query(StateFilter(None), F.data == "hub_store")
 async def store(callback_query: CallbackQuery, state: FSMContext):
     message = callback_query.message 
@@ -38,8 +41,8 @@ async def store(callback_query: CallbackQuery, state: FSMContext):
 
     if (result["error"]):
         answer = await message.answer(result["error"])
-        await Utils.delete_old_message([message, answer], 3)
         await callback_query.answer()
+        Utils.spawn(Utils.delete_old_message([message, answer], 3))
         return
 
     await callback_query.answer()
@@ -49,13 +52,17 @@ async def store(callback_query: CallbackQuery, state: FSMContext):
     answer = await bot.send_photo(message.chat.id, photo, caption=dict.store_description(store_mr.products, user),
                                   reply_markup = store_kb.store_products(store_mr.products, user),
                                   parse_mode=ParseMode.HTML)
-    
-    if (await Utils.delete_old_message([answer], 60)):
-        answer = await bot.send_message(message.chat.id, dict.store_exit(user),
-                                        parse_mode=ParseMode.HTML)
-        await Utils.delete_old_message([answer], 5)
-        store_mr.closeStore()
-    
+
+    Utils.spawn(close_store_window(answer, message.chat.id, user, store_mr))
+
+###Окошко магазина живёт STORE_WINDOW_SECONDS и уступает место прощанию.
+###Закрываем в фоне: хендлер не должен спать минуту внутри апдейта
+async def close_store_window(answer:Message, chat_id:int, user:User, store_mr:StoreManager):
+    if (await Utils.delete_old_message([answer], STORE_WINDOW_SECONDS)):
+        exit_message = await bot.send_message(chat_id, dict.store_exit(user), parse_mode=ParseMode.HTML)
+        Utils.spawn(Utils.delete_old_message([exit_message], 5))
+    store_mr.closeStore()
+
 @rt.callback_query(StoreCF.filter(F.action == "choice"))
 async def choice_product(callback: CallbackQuery, callback_data: StoreCF, state: FSMContext):
     answer:Message = None

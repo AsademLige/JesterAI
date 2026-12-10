@@ -19,6 +19,8 @@ class TelegramNotificationProvider(INotificationProvider):
         try:
             notify = await self.bot.send_message(target, message, parse_mode=ParseMode.HTML)
             if (delete_delay > 0):
-                await Utils.delete_old_message([notify], delete_delay)
+                ###Сон внутри delete_old_message блокировал вызывающий хендлер на весь срок
+                ###удаления — результат действия приходил позже своей ачивки
+                Utils.spawn(Utils.delete_old_message([notify], delete_delay))
         except Exception as e:
             self.logger.send_log("telegram_scheduler", logging.ERROR, f"Failed to send message to {target}: {e}")

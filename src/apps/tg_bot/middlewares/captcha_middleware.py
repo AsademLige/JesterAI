@@ -14,6 +14,9 @@ import math
 class CaptchaStates(StatesGroup):
     waiting_for_button = State()
 
+###Сколько висит кнопка подтверждения до удаления вместе с состоянием
+CAPTCHA_MESSAGE_TTL:int = 10
+
 class CaptchaMiddleware(BaseMiddleware):
     async def __call__(
         self,
@@ -63,8 +66,13 @@ class CaptchaMiddleware(BaseMiddleware):
         
         try:
             await event.delete()
-
-            await Utils.delete_old_message([captcha], 10)
-            await state.clear()
         except:
             print("event not found")
+
+        ###Удаление и снятие состояния уходят в фон: сон внутри delete_old_message
+        ###держал бы апдейт открытым весь срок капчи
+        Utils.spawn(self.__expire_captcha(captcha, state))
+
+    async def __expire_captcha(self, captcha: Message, state: FSMContext):
+        await Utils.delete_old_message([captcha], CAPTCHA_MESSAGE_TTL)
+        await state.clear()
