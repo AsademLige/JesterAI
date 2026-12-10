@@ -184,6 +184,8 @@ class AchievementManager():
 
         if Metric.BOSS_KILLS in metrics:
             out[Metric.BOSS_KILLS] = float(await self.achievements.get_boss_kills(user_id))
+        if Metric.FISH_RECORD_WEIGHT in metrics:
+            out[Metric.FISH_RECORD_WEIGHT] = await self.achievements.get_fish_record_weight(user_id)
         return out
 
     @staticmethod

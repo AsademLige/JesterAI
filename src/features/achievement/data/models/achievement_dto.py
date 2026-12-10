@@ -47,6 +47,8 @@ class Metric():
     BESTIARY_FISH_PCT = "bestiary.fish.pct"
     BESTIARY_ITEM_PCT = "bestiary.item.pct"
     BOSS_KILLS = "bestiary.boss.kills"
+    # Вес самой тяжёлой рыбы за всю историю: в бестиарии по каждому виду хранится рекорд.
+    FISH_RECORD_WEIGHT = "bestiary.fish.max.kg"
 
     # Мгновенные условия: значение не копится в статистике, а приходит один раз
     # вместе с событием (см. AchievementManager.notify). Порог такой ачивки — сам факт.

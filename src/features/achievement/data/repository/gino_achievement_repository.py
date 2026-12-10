@@ -114,6 +114,22 @@ class GinoAchievementRepository(IAchievementRepository):
             self.logger.send_log("achievement_repo", logging.ERROR, f"boss kills error: {error}")
             return 0
 
+    async def get_fish_record_weight(self, user_id: int) -> float:
+        try:
+            # В бестиарии по каждому виду хранится рекорд веса, поэтому максимум по
+            # строкам раздела — самая тяжёлая рыба во всех уловах, включая прошлые.
+            query = (
+                select([func.max(BestiaryORM.record_value)])
+                .where(and_(
+                    BestiaryORM.user_id == user_id,
+                    BestiaryORM.kind == BestiaryKind.fish,
+                ))
+            )
+            return float(await query.gino.scalar() or 0)
+        except Exception as error:
+            self.logger.send_log("achievement_repo", logging.ERROR, f"fish record error: {error}")
+            return 0.0
+
     async def sync_catalog(self, definitions: List[AchievementDef]) -> int:
         try:
             known = await AchievementORM.query.gino.all()
