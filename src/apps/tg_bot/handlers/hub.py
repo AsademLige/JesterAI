@@ -110,7 +110,7 @@ async def raid_init(callback_query: CallbackQuery, state: SSLContext, bot_name:s
     await message.delete()
 
     link_message = await bot.send_message(message.chat.id,
-            f"{view.utf8_icon or RAID_BUTTON_ICON} <a href='https://t.me/{bot_name}/hunting?startapp={RAID_START_PREFIX}{message.chat.id}'>"
+            f"{view.utf8_icon or RAID_BUTTON_ICON} <a href='https://t.me/{bot_name}/raid?startapp={RAID_START_PREFIX}{message.chat.id}'>"
             f"{view.monster_name}</a>",
             link_preview_options=LinkPreviewOptions(
                 is_disabled=False,

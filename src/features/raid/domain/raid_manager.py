@@ -100,7 +100,7 @@ class RaidManager:
         if monster:
             view.monster_id = monster.id
             view.monster_name = monster.name
-            view.monster_desc = monster.description
+            view.monster_desc = self.dict.flavor_text(monster.description)
             view.utf8_icon = monster.utf8_icon or ""
         return view
 

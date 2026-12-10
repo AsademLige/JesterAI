@@ -99,14 +99,14 @@ def group_inventory_items(items:List[InventoryItem]) -> List[InventoryItem]:
 
 HELP_SECTIONS:Tuple[Tuple[str, str, str], ...] = (
     ("hunt", "🏹 Охота",
-     "<blockquote>🏹 Охота: однокнопочная дрочильня</blockquote>\n\n"
+     "<blockquote>🏹 Охота: одноинополая дрочильня</blockquote>\n\n"
      "Заходи через <code>/hub</code> → «⚔️ Охота»: "
      "Один выход в лес стоит <b>1⚡</b>, и столько же — если решишь переиграть бой заново.\n\n"
      "<b>Как бить:</b>\n"
      "→ по шкале туда-сюда летает бегунок\n"
-     "→ за раунд надо попасть во <b>все рыжие зоны</b>, их две\n"
-     "→ на раунд <b>3 секунды</b>, не успел — сам виноват\n\n"
-     "<b>Сердца:</b> ❤️❤️❤️ ровно три. Промах мимо зоны или сгоревший таймер — минус сердце и комбо в ноль. "
+     "→ за раунд надо попасть во <b>желто-зеленые зоны</b>, их две-три (узкие крит зоны и зеленые зоны лечения не обязательны)\n"
+     "→ на раунд <b>3 секунды</b>, но есть небольшое восстановление за попадание по зоне, и полное восстановление за крит\n\n"
+     "<b>Сердца:</b> ❤️❤️❤️ ровно три. Промах мимо зоны или сгоревший таймер — минус сердце и обнуление комбо. "
      "Кончились сердца — ты соснул, и чат об этом узнает.\n\n"
      "<b>Боссы:</b> примерно один из десяти выходит с пометкой <code>[БОСС]</code>. Толще, злее, "
      "но и монет с него больше\n\n"
@@ -118,7 +118,7 @@ HELP_SECTIONS:Tuple[Tuple[str, str, str], ...] = (
      "сервер пересчитывает весь бой, и команда зачистки будет оповещена по первому же подозрению</i>"),
 
     ("fishing", "🎣 Рыбалка",
-     "<blockquote>🎣 Рыбалка: однокнопочная дрочильня</blockquote>\n\n"
+     "<blockquote>🎣 Рыбалка: полутора кнопочная дрочильня</blockquote>\n\n"
      "<code>/hub</code> → «🎣 Рыбалка», один заброс — <b>1⚡</b>.\n\n"
      "<b>Как вываживать:</b>\n"
      "→ держишь палец — бегунок ползёт вверх, отпустил — падает\n"
@@ -1298,10 +1298,14 @@ class Dictionary():
         else:
             parts.append(self.__newspaper_no_spender[random.randint(0, len(self.__newspaper_no_spender) - 1)])
 
-        humor_parts:List[str] = [
-            f"<blockquote>{block.get('title', '')}</blockquote>\n{block.get('text', '')}"
-            for block in (humor_blocks or [])
-        ]
+        humor_parts:List[str] = []
+        for block in (humor_blocks or []):
+            ###Один автор на блок: иначе склонение в заголовке разойдётся со склонением в тексте
+            member:Dict[str, str] = self.random_member()
+            humor_parts.append(
+                f"<blockquote>{self.flavor_text(block.get('title', ''), member)}</blockquote>\n"
+                f"{self.flavor_text(block.get('text', ''), member)}"
+            )
 
         full = "\n\n".join(parts + humor_parts)
         if visible_text_length(full) <= TELEGRAM_CAPTION_LIMIT:
@@ -1425,6 +1429,9 @@ class Dictionary():
             "pencil_inst":member[4],
             "pencil_prep":member[5]
         }
+
+    def flavor_text(self, text:Optional[str], member:Optional[Dict[str, str]] = None) -> str:
+        return tp.text_replacement(text or "", member or self.random_member(), ignore_missing_keys=True)
     
     def get_part_cases(self, parts:List[BodyParts], prefix:str = "") -> Dict[str, str]:
         parts_str:dict[BodyParts, dict[str, str]] = {
@@ -1739,7 +1746,7 @@ class Dictionary():
                    max_hp:int, hours:int, cooldown_hours:int) -> str:
         return tp.text_replacement(self.__raid_spawn, {
             "monster_name": monster_name,
-            "monster_desc": monster_desc or "",
+            "monster_desc": self.flavor_text(monster_desc),
             "utf8_icon": utf8_icon or "👹",
             "max_hp": self.__raid_hp(max_hp),
             "hours": self.__hours(hours),
