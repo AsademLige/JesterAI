@@ -1,6 +1,4 @@
 from pydantic import BaseModel, ConfigDict
-from datetime import datetime
-from typing import Optional
 from enum import Enum
 
 
@@ -27,16 +25,13 @@ class NotificationSettings(BaseModel):
         return all(self.enabled(kind) for kind in NotificationKind)
 
 
-class UserNotificationSnapshot(BaseModel):
-    """Свежий срез пользователя из базы в обход кэша репозитория:
-    уведомление разбирает процесс бота, а кулдаун мог быть записан из API."""
+class EnergySnapshot(BaseModel):
+    """Свежий срез энергии из базы в обход кэша: уведомление разбирает процесс
+    бота, а энергию между постановкой и отправкой мог потратить процесс API.
+    Нужен только для ENERGY_FULL — у кулдаунов срок уже отфильтрован get_due."""
     model_config = ConfigDict(from_attributes=True)
 
     tg_id: int
-    tg_name: Optional[str] = ""
     is_bot: bool = False
     energy: int = 0
     max_energy: int = 0
-    last_length_check: Optional[datetime] = None
-    last_dice_play: Optional[datetime] = None
-    last_gladiators_bet: Optional[datetime] = None

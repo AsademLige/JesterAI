@@ -5,9 +5,10 @@ from features.notifications.data.repository.gino_notification_repository import 
 from features.notifications.data.models.notification_dto import (
     NotificationKind,
     NotificationSettings,
-    UserNotificationSnapshot,
 )
 from features.notifications.data.models.notification_orm import QueuedNotificationORM
+from features.user.data.repository.gino_user_repository import GinoUserRepository
+from features.user.data.dtos.user_dto import User
 from core.providers.notification_provider import INotificationProvider
 from core.utils.app_herald import AppHerald
 from core.consts.dictionary import Dictionary
@@ -17,19 +18,10 @@ import asyncio
 import logging
 
 ###Сроки кулдаунов обязаны совпадать с проверками в Utils.get_time_delta:
-###/pencil — 24 часа, кубики и арена — по часу
 COOLDOWN_DELTA = {
     NotificationKind.ARENA_READY: timedelta(hours=1),
     NotificationKind.DICE_READY: timedelta(hours=1),
     NotificationKind.PENCIL_READY: timedelta(hours=24),
-}
-
-###Поле пользователя, по которому уведомление сверяет свежесть:
-###если игрок сыграл снова, source_ts не совпадёт и строка будет выброшена
-SOURCE_FIELD = {
-    NotificationKind.ARENA_READY: "last_gladiators_bet",
-    NotificationKind.DICE_READY: "last_dice_play",
-    NotificationKind.PENCIL_READY: "last_length_check",
 }
 
 DISPATCH_INTERVAL_SECONDS = 10
@@ -40,9 +32,12 @@ class NotificationManager:
     """Очередь отложенных уведомлений, общая для бота и API.
 
     Оба процесса пишут сроки в базу в момент старта кулдауна; разбирает очередь
-    только бот (у него живой Telegram-провайдер). Перед отправкой уведомление
-    перепроверяется по свежему срезу из базы, поэтому сброшенный предметом
-    кулдаун или потраченная энергия не порождают ложных сообщений.
+    только бот (у него живой Telegram-провайдер). Кулдаун-строка одна на вид
+    (UNIQUE user+kind): повторная игра перезаписывает срок upsert-ом, сброс
+    предметом удаляет её через cancel — к моменту отправки она уже согласована,
+    отдельно сверять source_ts незачем. Энергию же между постановкой и отправкой
+    мог потратить процесс API, поэтому ENERGY_FULL перепроверяется свежим срезом
+    из базы в обход кэша.
     """
 
     _instance = None
@@ -51,6 +46,7 @@ class NotificationManager:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance.repo = GinoNotificationRepository()
+            cls._instance.users = GinoUserRepository()
             cls._instance.dict = Dictionary()
             cls._instance.logger = AppHerald()
             cls._instance.notifier: Optional[INotificationProvider] = None
@@ -138,32 +134,23 @@ class NotificationManager:
             await self.repo.delete(row.id)
             return
 
-        snapshot = await self.repo.get_user_snapshot(row.user_tg_id)
-        if snapshot is None or snapshot.is_bot:
-            await self.repo.delete(row.id)
-            return
-
         if kind == NotificationKind.ENERGY_FULL:
-            ###Энергию могли потратить, пока уведомление лежало в очереди
-            if snapshot.energy < snapshot.max_energy:
+            ###Энергию мог потратить процесс API, пока уведомление лежало в очереди,
+            ###а source_ts у этого вида нет — свежесть бака проверяется срезом из БД
+            snapshot = await self.repo.get_energy_snapshot(row.user_tg_id)
+            if snapshot is None or snapshot.is_bot or snapshot.energy < snapshot.max_energy:
                 await self.repo.delete(row.id)
                 return
             text = self.dict.energy_full_notification()
             delete_delay = ENERGY_FULL_DELETE_DELAY
         else:
-            source: Optional[datetime] = getattr(snapshot, SOURCE_FIELD[kind], None)
-            if source is None or row.source_ts is None or source != row.source_ts:
-                ###Игрок сыграл снова или кулдаун сбросили предметом — строка устарела
+            ###Кулдаунам нужно только имя в ссылку: срок уже отфильтрован get_due,
+            ###а повторная игра перезаписывает строку тем же upsert — имя берём из кэша
+            user = await self.users.get_user(tg_id=row.user_tg_id)
+            if user is None or user.is_bot:
                 await self.repo.delete(row.id)
                 return
-
-            due_at = source + COOLDOWN_DELTA[kind]
-            if datetime.now() < due_at:
-                ###Кулдаун сдвинулся вперёд — подождём новый срок
-                await self.repo.reschedule(row.id, due_at)
-                return
-
-            text = self.__cooldown_text(kind, snapshot)
+            text = self.__cooldown_text(kind, user)
             delete_delay = 0
 
         if not self.notifier:
@@ -175,9 +162,10 @@ class NotificationManager:
         await self.notifier.notifivcate(row.user_tg_id, text, delete_delay)
         await self.repo.delete(row.id)
 
-    def __cooldown_text(self, kind: NotificationKind, snapshot: UserNotificationSnapshot) -> str:
+    def __cooldown_text(self, kind: NotificationKind, user: User) -> str:
+        name = user.tg_name or ""
         if kind == NotificationKind.DICE_READY:
-            return self.dict.dice_ready_notification(snapshot.tg_name, snapshot.tg_id)
+            return self.dict.dice_ready_notification(name, user.tg_id)
         if kind == NotificationKind.ARENA_READY:
-            return self.dict.arena_ready_notification(snapshot.tg_name, snapshot.tg_id)
-        return self.dict.pencil_ready_notification(snapshot.tg_name, snapshot.tg_id)
+            return self.dict.arena_ready_notification(name, user.tg_id)
+        return self.dict.pencil_ready_notification(name, user.tg_id)

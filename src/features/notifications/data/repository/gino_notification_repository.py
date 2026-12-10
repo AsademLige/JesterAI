@@ -1,7 +1,7 @@
 from features.notifications.data.models.notification_dto import (
     NotificationKind,
     NotificationSettings,
-    UserNotificationSnapshot,
+    EnergySnapshot,
 )
 from features.notifications.data.models.notification_orm import (
     QueuedNotificationORM,
@@ -79,16 +79,6 @@ class GinoNotificationRepository:
             self.logger.send_log("notifications", logging.ERROR, f"get due error: {error}")
             return []
 
-    async def reschedule(self, notification_id: int, scheduled_at: datetime) -> bool:
-        try:
-            await QueuedNotificationORM.update.where(
-                QueuedNotificationORM.id == notification_id
-            ).values(scheduled_at=scheduled_at).gino.status()
-            return True
-        except Exception as error:
-            self.logger.send_log("notifications", logging.ERROR, f"reschedule error: {error}")
-            return False
-
     async def bump_attempts(self, notification_id: int) -> None:
         """Откладывает повторную отправку; исчерпав попытки, строку убирают."""
         try:
@@ -145,22 +135,18 @@ class GinoNotificationRepository:
             return False
 
     ###-------------------------
-    ### Срез пользователя для проверки перед отправкой
+    ### Срез энергии для проверки перед отправкой
     ###-------------------------
 
-    async def get_user_snapshot(self, user_tg_id: int) -> Optional[UserNotificationSnapshot]:
-        """Читает пользователя и максимум его чата напрямую из базы: кэш
-        репозитория живёт сутки и в процессе бота может быть устаревшим."""
+    async def get_energy_snapshot(self, user_tg_id: int) -> Optional[EnergySnapshot]:
+        """Читает энергию и максимум чата напрямую из базы в обход кэша: кэш
+        живёт сутки, а энергию между постановкой и отправкой мог потратить API."""
         try:
             query = (
                 select([
                     UserORM.tg_id,
-                    UserORM.tg_name,
                     UserORM.is_bot,
                     UserORM.energy,
-                    UserORM.last_length_check,
-                    UserORM.last_dice_play,
-                    UserORM.last_gladiators_bet,
                     BotSettingsORM.max_users_energy,
                 ])
                 .select_from(UserORM.outerjoin(
@@ -171,16 +157,12 @@ class GinoNotificationRepository:
             if row is None:
                 return None
 
-            return UserNotificationSnapshot(
+            return EnergySnapshot(
                 tg_id=row.tg_id,
-                tg_name=row.tg_name or "",
                 is_bot=bool(row.is_bot),
                 energy=row.energy or 0,
                 max_energy=row.max_users_energy if row.max_users_energy is not None else DEFAULT_MAX_ENERGY,
-                last_length_check=row.last_length_check,
-                last_dice_play=row.last_dice_play,
-                last_gladiators_bet=row.last_gladiators_bet,
             )
         except Exception as error:
-            self.logger.send_log("notifications", logging.ERROR, f"get snapshot error: {error}")
+            self.logger.send_log("notifications", logging.ERROR, f"get energy snapshot error: {error}")
             return None
