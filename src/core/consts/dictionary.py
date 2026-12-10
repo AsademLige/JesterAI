@@ -1214,7 +1214,7 @@ class Dictionary():
     def achievement_unit(metric:str) -> str:
         """Как подписывать число метрики: проценты и килограммы не выглядят счётчиками."""
         if metric.endswith(".pct"): return "%"
-        if metric == Metric.FISH_WEIGHT: return " кг"
+        if metric in (Metric.FISH_WEIGHT, Metric.FISH_RECORD_WEIGHT): return " кг"
         return ""
 
     @staticmethod

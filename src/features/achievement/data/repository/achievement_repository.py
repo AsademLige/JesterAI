@@ -36,6 +36,11 @@ class IAchievementRepository(ABC):
         pass
 
     @abstractmethod
+    async def get_fish_record_weight(self, user_id: int) -> float:
+        """Вес самой тяжёлой рыбы игрока в килограммах, 0 если рыба не ловилась."""
+        pass
+
+    @abstractmethod
     async def sync_catalog(self, definitions: List[AchievementDef]) -> int:
         """Обновить зеркало каталога, ушедшие позиции пометить неактивными."""
         pass

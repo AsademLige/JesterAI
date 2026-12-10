@@ -1,4 +1,4 @@
-from features.achievement.data.models.achievement_dto import (AchievementDef, AchievementKind, Event, Metric,
+from features.achievement.data.models.achievement_dto import (AchievementDef, AchievementKind, Event, Metric, Op,
                                                               Reward)
 from typing import Dict, List, Tuple
 
@@ -10,6 +10,9 @@ REWARD_SMALL = Reward(money=10)
 REWARD_MEDIUM = Reward(money=25)
 REWARD_LARGE = Reward(money=50)
 REWARD_HUGE = Reward(money=100)
+
+# Вес одной рыбы в килограммах, нужный для «Здоровенного ЯЗЯ».
+FISH_RECORD_WEIGHT_KG = 10
 
 PENCIL_STEP = 100
 PENCIL_MAX = 1000
@@ -111,6 +114,13 @@ ACHIEVEMENTS: List[AchievementDef] = [
                    hint="",
                    metric=Metric.FISH_WEIGHT, threshold=2000, on=(Event.FISH_FINISH,),
                    reward=REWARD_HUGE),
+
+    AchievementDef(code="fish_record_10", kind=AchievementKind.fishing,
+                   icon="🐡", title="Здоровенный ЯЗЬ",
+                   hint="???",
+                   metric=Metric.FISH_RECORD_WEIGHT, op=Op.GT, threshold=FISH_RECORD_WEIGHT_KG,
+                   on=(Event.FISH_FINISH,),
+                   reward=REWARD_MEDIUM),
 
     AchievementDef(code="hunt_1", kind=AchievementKind.hunting,
                    icon="🩸", title="Наточил я свой топор...",
