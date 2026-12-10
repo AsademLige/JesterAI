@@ -39,19 +39,23 @@ print_links() {
     echo "telegram app's и API:"
     echo "   Гладиаторы: $url/gladiators/"
     echo "   Охота:      $url/hunting/"
+    echo "   Рыбалка:    $url/fishing/"
     echo
     echo "   API гладиаторов: $url/api/gladiators"
     echo "   API охоты:       $url/api/battle"
+    echo "   API рыбалки:     $url/api/fishing"
     echo
     echo "   В @BotFather обновите адреса мини-приложений дев-бота:"
     echo "   gladiators -> $url/gladiators/"
     echo "   hunting    -> $url/hunting/"
+    echo "   fishing    -> $url/fishing/"
     echo "--------------------------------------------------"
 }
 
 echo "Локально:"
 echo "   http://localhost:5175/gladiators/?debug=1"
 echo "   http://localhost:5175/hunting/?debug=1"
+echo "   http://localhost:5175/fishing/?debug=1"
 echo "Ожидание адреса туннеля; при переподключении ссылки обновятся автоматически."
 echo "Ctrl+C завершает только наблюдение; остановка стенда: ./dev.sh stop"
 trap 'echo; echo "Наблюдение остановлено; контейнеры продолжают работать."; exit 0' INT

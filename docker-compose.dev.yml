@@ -10,22 +10,13 @@ services:
     volumes:
       - ./media:/usr/local/jester/JesterAI/media
 
-  # frontend_fishing:
-  #   image: python:3.11-alpine
-  #   working_dir: /app
-  #   volumes:
-  #     - ./src/core/services/mini_app_fishing:/app
-  #   ports:
-  #     - "5173:5173"
-  #   command: python3 -m http.server 5173
-  #   restart: unless-stopped
-
   frontend:
     image: python:3.11-alpine
     working_dir: /app
     volumes:
       - ./src/core/services/mini_app_gladiators:/app/gladiators:ro
       - ./src/core/services/mini_app_fighting:/app/hunting:ro
+      - ./src/core/services/mini_app_fishing:/app/fishing:ro
       - ./dev_proxy.py:/tools/dev_proxy.py:ro
     environment:
       - DOCROOT=/app

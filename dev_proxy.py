@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Дев-стенд: две мини-игры и API через один туннель без изменения фронтендов."""
+"""Три мини-игры и API через один туннель без изменения фронтендов."""
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import json
@@ -12,7 +12,7 @@ DOCROOT = os.environ.get("DOCROOT", "/app")
 API_URL = os.environ.get("API_URL", "http://api:8000").rstrip("/")
 PORT = int(os.environ.get("PORT", "5173"))
 API_PATH_PREFIX = os.environ.get("API_PATH_PREFIX", "/api").rstrip("/")
-APP_PATHS = ("/gladiators", "/hunting")
+APP_PATHS = ("/gladiators", "/hunting", "/fishing")
 HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailers", "transfer-encoding", "upgrade", "content-length",
