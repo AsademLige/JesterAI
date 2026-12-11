@@ -67,6 +67,8 @@ class UserManager:
             energy_restore_time_delta = datetime.now() - energy_restore_time
             if math.floor(energy_restore_time_delta.total_seconds() / 3600) < 0:
                 time_to_energy_restore = f"({Utils.timedelta_to_hhmm(energy_restore_time_delta)})"
+            else:
+                time_to_energy_restore = "(Готов)"
         
         return {
             "msg": self.dictionary.user_information(user, 

@@ -12,6 +12,7 @@ import logging
 
 POLL_INTERVAL_SECONDS = 5
 DEFAULT_ENERGY_RESTORE_SECONDS = 600
+SEED_INTERVAL_SECONDS = 300
 
 
 class GameEngine:
@@ -55,9 +56,14 @@ class GameEngine:
                 self.logger.warning(f"seed timer failed for {user.tg_id}: {error}")
 
     async def _main_loop(self):
+        last_seed = datetime.now()
         while self._is_running:
             try:
                 await self._update_energy()
+                if SEED_INTERVAL_SECONDS > 0 and \
+                        (datetime.now() - last_seed).total_seconds() >= SEED_INTERVAL_SECONDS:
+                    last_seed = datetime.now()
+                    await self.__seed_timers()
             except Exception as error:
                 ###Сбой одного тика не должен убивать восстановление навсегда
                 self.logger.error(f"energy loop error: {error}", exc_info=True)

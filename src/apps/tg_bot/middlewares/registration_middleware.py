@@ -43,6 +43,8 @@ class RegistrationMiddleware(BaseMiddleware):
         if (type(member) is ChatMemberAdministrator or type(member) is ChatMemberOwner):
             custom_title = member.custom_title
 
+        await self.settings_repo.get_settings(chat.id, chat.full_name)
+
         if (await self.user_repo.add(user.id, user.full_name, length, custom_title, chat.id)):
             return self.dict.first_meet(user.full_name, user.id, length, custom_title)
         else:

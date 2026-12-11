@@ -1,5 +1,7 @@
 
 from features.bestiary.data.repository.gino_bestiary_repository import GinoBestiaryRepository
+from features.game_engine.data.repository.gino_bot_settings_repository import GinoBotSettingsRepository
+from features.notifications.data.repository.gino_notification_repository import DEFAULT_MAX_ENERGY
 from features.user.data.models.user_inventory_link_orm import UserInventoryLinkORM
 from features.user.data.repository.user_repository import IUserRepository
 from features.user.data.models.user_stats_orm import UserStatsORM
@@ -146,7 +148,7 @@ class GinoUserRepository(IUserRepository):
                 
             rows = await query.gino.all()
             if not rows:
-                self.logger.send_log("user_repo", logging.ERROR, f"get users error, no users in chat {chat_id}: {error}")
+                ###Пустая выборка — не ошибка: в чате может не быть игроков
                 return []
 
             result: List[User] = []
@@ -206,6 +208,12 @@ class GinoUserRepository(IUserRepository):
             self.logger.send_log("user_repo", logging.ERROR, f"get users  error: {error}")
             return []
         
+    async def __starting_energy(self, chat_id: int) -> int:
+        """Стартовая энергия = потолок чата из bot_settings: иначе новичок приходит
+        с дефолтом колонки users.energy, а не с полным баком"""
+        settings = await GinoBotSettingsRepository().get_settings_if_exists(chat_id)
+        return settings.max_users_energy if settings is not None else DEFAULT_MAX_ENERGY
+
     async def add(self, tg_id: int, tg_name: str, length: int, custom_title: str, chat_id:int):
         try:
             user = UserORM(tg_id = tg_id, 
@@ -213,7 +221,8 @@ class GinoUserRepository(IUserRepository):
                                 length = length, 
                                 role_id = await self.get_role_id_by_name("member"),
                                 custom_title = custom_title, 
-                                chat_id = chat_id)
+                                chat_id = chat_id,
+                                energy = await self.__starting_energy(chat_id))
             await user.create()
 
             stats = UserStatsORM(
