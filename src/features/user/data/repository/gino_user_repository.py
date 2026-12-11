@@ -148,7 +148,6 @@ class GinoUserRepository(IUserRepository):
                 
             rows = await query.gino.all()
             if not rows:
-                ###Пустая выборка — не ошибка: в чате может не быть игроков
                 return []
 
             result: List[User] = []
@@ -618,7 +617,7 @@ class GinoUserRepository(IUserRepository):
         try:
             super_users : List = self.prefs.super_users
             user:User = await self.get_user(tg_id)
-            return user.role_id == 1 or f'{tg_id}' in super_users
+            return (user is not None and user.role_id == 1) or f'{tg_id}' in super_users
         except Exception as error:
             self.logger.send_log("user_repo", logging.ERROR, f"check role error: {error}")
             return False
