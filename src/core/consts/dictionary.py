@@ -766,7 +766,7 @@ class Dictionary():
 
     __pencil_ready_notification:str = "🍆 {{user_link}}, <code>/pencil</code> снова в строю — самое время помериться!"
 
-    __raid_ready_notification:str = "👹 {{user_link}}, рейдовый кулдаун остыл — можно снова бить общего босса!"
+    __raid_ready_notification:str = "👹 {{user_link}}, жду в рейде!"
 
     __notification_settings:str = "<blockquote>🔔 Настройки уведомлений</blockquote>\n\n"\
     "Выбери, о чём Шут может напоминать тебе в личке:\n\n"\

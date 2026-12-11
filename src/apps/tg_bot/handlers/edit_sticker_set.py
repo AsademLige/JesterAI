@@ -1,36 +1,39 @@
 from apps.tg_bot.keyboards.create_sticker_set_keyboard import CreateStickerSetKeyboard
 from apps.tg_bot.keyboards.edit_sticker_set_keyboard import EditStickerSetKeyboard
+from features.user.data.repository.gino_user_repository import GinoUserRepository
+from apps.tg_bot.keyboards.callback_fabrics import StickerSetCF
 from core.data.models.custom_sticker_model import CustomSticker
 from apps.tg_bot.states.edit_sticker_set import EditStickerSet
 from aiogram.types import Message, InputSticker, FSInputFile
 from aiogram.types import Message, CallbackQuery, StickerSet
 from core.data.models.sticker_set_model import StickerSet
-from apps.tg_bot.keyboards.callback_fabrics import StickerSetCF
 from apps.tg_bot.commands import Commands as cn
 from aiogram.filters import Command, StateFilter
-from core.data.data_base import DataBase
-from typing import List, Any, Dict, Optional
-from aiogram.fsm.context import FSMContext
 from core.consts.dictionary import Dictionary
-import core.utils.media as media
+from typing import List, Any, Dict, Optional
+from core.data.data_base import DataBase
+from aiogram.fsm.context import FSMContext
 from core.consts.config import Prefs
+import core.utils.media as media
 from aiogram import Router, F
 from aiogram import Bot
 
 prefs = Prefs()
 dict = Dictionary()
 bot = Bot(token=prefs.bot_token)
-db = DataBase()
 rt = Router()
+db = DataBase()
+user_repo = GinoUserRepository()
 edit_kb = EditStickerSetKeyboard()
 create_kb = CreateStickerSetKeyboard()
 
 ### Список доступных наборов стикеров
 @rt.message(StateFilter(None), Command(cn.edit_sticker_set))
 async def sticker_set_choice_handler(message: Message, state: FSMContext):
-    if (not await db.is_admin(message.from_user.id)):
-        await message.answer("Не по масти тебе такие команды мне давать... ")    
-        return
+    if (not await user_repo.is_admin(message.from_user.id)):
+            await message.answer("Не по масти тебе такие команды мне давать... ")
+            return
+    
     await state.update_data(user_id = message.from_user.id)
     
     await state.set_state(EditStickerSet.edit_sticker_set)
