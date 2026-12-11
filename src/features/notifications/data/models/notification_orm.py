@@ -23,4 +23,5 @@ class UserNotificationSettingsORM(BaseModel):
     arena_ready = sa.Column(sa.Boolean, server_default="true", nullable=False)
     dice_ready = sa.Column(sa.Boolean, server_default="true", nullable=False)
     pencil_ready = sa.Column(sa.Boolean, server_default="true", nullable=False)
+    raid_ready = sa.Column(sa.Boolean, server_default="true", nullable=False)
     updated_at = sa.Column(sa.DateTime, server_default=sa.func.now(), onupdate=sa.func.now())

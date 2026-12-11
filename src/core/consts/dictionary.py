@@ -147,7 +147,7 @@ HELP_SECTIONS:Tuple[Tuple[str, str, str], ...] = (
      "Чем жирнее ставка, тем жирнее множители!\n\n"
      "<b>🎲 Кубики</b> — бесплатно, раз в час:\n"
      "🍀 угадал «меньше 7» или «больше 7» — <b>15💰</b>\n"
-     "💎 угадал ровно 7 — <b>35💰</b>"),
+     "💎 угадал ровно 7 — <b>55💰</b>"),
 
     ("store", "🛒 Торгомат и рюкзак",
      "<blockquote>🛒 Торгомат DICKSI: пакетик брать будете?</blockquote>\n\n"
@@ -171,7 +171,7 @@ HELP_SECTIONS:Tuple[Tuple[str, str, str], ...] = (
      "📊 статистика: спины и джекпоты, выигрыши в треш-лото, кубики, арена, убитые чудовища, килограммы рыбы, достижения\n"
      "⏰ таймеры до следующей проверки стержня и до кубиков\n"
      "🎒 рюкзак, 📖 коллекции и 🏅 достижения — кнопки под сообщением\n\n"
-     "<b>⚡ Энергия</b> — топливо для охоты и рыбалки: 1⚡ за выход. Капает по 1⚡ каждые <b>10 минут</b>, "
+     "<b>⚡ Энергия</b> — топливо для охоты и рыбалки: 1⚡ за выход. Капает по 1⚡ каждые <b>30 минут</b>, "
      "потолок у каждого чата свой. Бачок заполнился — бот шепнёт об этом в личку"),
 
     ("collections", "📖 Коллекции и ачивки",
@@ -284,7 +284,7 @@ class Dictionary():
                         "ℹ️ <code>/me</code> — статистика, рюкзак, коллекции и достижения\n"\
                         "🎲 <code>/gamba_house</code> — слоты, кубики и арена\n"\
                         "🎬 <code>/sticker_pack</code> — видео-стикеры\n\n"\
-                        "⚡ Охота и рыбалка жрут энергию: 1⚡ за выход, капает по 1⚡ каждые 10 минут.\n\n"\
+                        "⚡ Охота и рыбалка жрут энергию: 1⚡ за выход, капает по 1⚡ каждые 30 минут.\n\n"\
                         "<i>А вопросы и предложения кидай на почтовый ящик:</i> "\
                         "<code>2202202000651657</code>"
     
@@ -454,7 +454,7 @@ class Dictionary():
                           "Игрок перед броском делает «ставку»: будет ли сумма двух кубиков меньше 7, больше 7 или ровно 7\n"\
                           "<b>Выигрыш:</b> \n"\
                           "🍀 Угадал меньше или больше 7 - <b>15</b>💰\n" \
-                          "💎 Угадал ровно 7 - <b>35</b>💰"
+                          "💎 Угадал ровно 7 - <b>55</b>💰"
     
     __dice_lose:str = "🪗 <b>{{combination}}</b> Мимо! Повезет в следующий раз, {{user_link}}, но я не то чтобы гарантирую..."
     __dice_minor_win:str = "🎯 <b>{{combination}}</b> Угадал! Выигрыш твой, {{user_link}}! Ну чертяка! {{money}}"
@@ -758,20 +758,23 @@ class Dictionary():
     ###Уведомления о кулдаунах (уходят в личку из очереди уведомлений)
     ###------------------------------------------------------------
 
-    __energy_full_notification:str = "⚡️ Бачок энергии заполнен до отказа!"
+    __energy_full_notification:str = "⚡️ {{user_link}}, твой бачок энергии заполнен до отказа!"
 
-    __dice_ready_notification:str = "🎲 {{user_link}}, кубики остыли — жду тебя в гамба-хаусе!"
+    __dice_ready_notification:str = "🎲 {{user_link}}, Ставка на дайсы ждет — жду тебя в гамба-хаусе!"
 
-    __arena_ready_notification:str = "🏟 {{user_link}}, ставка на арене отыграна — можно ставить снова!"
+    __arena_ready_notification:str = "🏟 {{user_link}}, нашли новых гладиаторов, пора сделать ставку!"
 
     __pencil_ready_notification:str = "🍆 {{user_link}}, <code>/pencil</code> снова в строю — самое время помериться!"
+
+    __raid_ready_notification:str = "👹 {{user_link}}, рейдовый кулдаун остыл — можно снова бить общего босса!"
 
     __notification_settings:str = "<blockquote>🔔 Настройки уведомлений</blockquote>\n\n"\
     "Выбери, о чём Шут может напоминать тебе в личке:\n\n"\
     "⚡️ — энергия заполнилась до отказа\n"\
     "🏟 — остыла ставка на арене\n"\
     "🎲 — остыли кубики\n"\
-    "🍆 — снова готов <code>/pencil</code>\n\n"\
+    "🍆 — снова готов <code>/pencil</code>\n"\
+    "👹 — остыл кулдаун рейда\n\n"\
     "<i>Настройки личные и действуют во всех чатах.</i>"
     
     ###------------------------------------------------------------
@@ -1485,8 +1488,10 @@ class Dictionary():
             "user_link" : self.get_user_link(user.tg_name, user.tg_id),
             })
     
-    def energy_full_notification(self) -> str:
-        return self.__energy_full_notification
+    def energy_full_notification(self, full_name:str, tg_id:int) -> str:
+        return tp.text_replacement(self.__energy_full_notification, {
+            "user_link" : self.get_user_link(full_name, tg_id),
+            })
     
     def dice_ready_notification(self, full_name:str, tg_id:int) -> str:
         return tp.text_replacement(self.__dice_ready_notification, {
@@ -1500,6 +1505,11 @@ class Dictionary():
     
     def pencil_ready_notification(self, full_name:str, tg_id:int) -> str:
         return tp.text_replacement(self.__pencil_ready_notification, {
+            "user_link" : self.get_user_link(full_name, tg_id),
+            })
+    
+    def raid_ready_notification(self, full_name:str, tg_id:int) -> str:
+        return tp.text_replacement(self.__raid_ready_notification, {
             "user_link" : self.get_user_link(full_name, tg_id),
             })
     

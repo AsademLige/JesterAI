@@ -11,7 +11,7 @@ class BotSettings(BaseModel):
     max_users_energy:int
 
     ###Время восстановления энергии в секундах
-    energy_restore_time:int = 600
+    energy_restore_time:int = 1800
     events_enabled:bool = True
     alias: str
 

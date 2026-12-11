@@ -48,9 +48,10 @@ class InteractiveKeyboard():
 
         labels = {
             NotificationKind.ENERGY_FULL: "⚡️ Энергия заполнена",
-            NotificationKind.ARENA_READY: "🏟 Арена остыла",
-            NotificationKind.DICE_READY: "🎲 Кубики остыли",
+            NotificationKind.ARENA_READY: "🏟 Сделай ставку на гладиатора",
+            NotificationKind.DICE_READY: "🎲 Ставка на дайсы ждет",
             NotificationKind.PENCIL_READY: "🍆 /pencil готов",
+            NotificationKind.RAID_READY: "👹 Рейд снова доступен",
         }
 
         for kind in NotificationKind:

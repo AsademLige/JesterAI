@@ -7,6 +7,7 @@ class NotificationKind(str, Enum):
     ARENA_READY = "arena_ready"
     DICE_READY = "dice_ready"
     PENCIL_READY = "pencil_ready"
+    RAID_READY = "raid_ready"
 
 
 class NotificationSettings(BaseModel):
@@ -17,6 +18,7 @@ class NotificationSettings(BaseModel):
     arena_ready: bool = True
     dice_ready: bool = True
     pencil_ready: bool = True
+    raid_ready: bool = True
 
     def enabled(self, kind: NotificationKind) -> bool:
         return bool(getattr(self, kind.value, True))

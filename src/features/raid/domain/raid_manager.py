@@ -104,6 +104,10 @@ class RaidManager:
             view.utf8_icon = monster.utf8_icon or ""
         return view
 
+    async def get_config(self) -> Optional[RaidConfig]:
+        """Конфиг рейда для тех, кому нужен не только вид игрока (срок напоминания)."""
+        return await self.raids.get_config()
+
     def cooldown_left(self, user: User, config: Optional[RaidConfig]) -> timedelta:
         """Сколько ещё ждать до следующей атаки. Энергия здесь не тратится."""
         if config is None or user.last_raid_attack is None:
@@ -114,6 +118,12 @@ class RaidManager:
     def next_raid_in(self) -> timedelta:
         """Когда ждать следующего босса — для хаба, пока активного рейда нет."""
         return next_spawn_at() - datetime.now()
+
+    async def is_open(self) -> bool:
+        """Жив ли сейчас общий босс: кулдаун игрока может остыть уже после того,
+        как рейд убили или как вышло его окно."""
+        run = await self.raids.get_active_run()
+        return run is not None and run.is_open
 
     async def spawn(self) -> Optional[RaidRun]:
         """Завести рейд. Планировщик зовёт в пн/ср/пт в 14:00."""

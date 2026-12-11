@@ -12,6 +12,9 @@ from core.utils.utils import Utils
 from typing import Optional
 import math
 
+MINOR_WIN_AWARD = 15
+MAJOR_WIN_AWARD = 55
+
 class DiceGameManager:
     user_repo:GinoUserRepository = GinoUserRepository()
     winners_log_repo:GinoWinnersLogRepository = GinoWinnersLogRepository()
@@ -32,7 +35,7 @@ class DiceGameManager:
         is_minor_win = (result > 7 and action == "bigger") or (result < 7 and action == "smaller")
         is_major_win = result == 7 and action == "equal"
         
-        award = 15 if is_minor_win else (35 if is_major_win else 0)
+        award = MINOR_WIN_AWARD if is_minor_win else (MAJOR_WIN_AWARD if is_major_win else 0)
 
         played_at = datetime.now()
 

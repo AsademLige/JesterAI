@@ -7,6 +7,7 @@ from features.notifications.data.models.notification_dto import (
     NotificationSettings,
 )
 from features.notifications.data.models.notification_orm import QueuedNotificationORM
+from features.raid.domain.raid_manager import RaidManager
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.user.data.dtos.user_dto import User
 from core.providers.notification_provider import INotificationProvider
@@ -23,6 +24,8 @@ COOLDOWN_DELTA = {
     NotificationKind.DICE_READY: timedelta(hours=1),
     NotificationKind.PENCIL_READY: timedelta(hours=24),
 }
+###RAID_READY здесь отсутствует намеренно: его срок живёт в raid_config.cooldown_hours
+###и настраивается в базе, поэтому он приходит явным аргументом из места старта кулдауна
 
 DISPATCH_INTERVAL_SECONDS = 10
 ENERGY_FULL_DELETE_DELAY = 60
@@ -65,11 +68,16 @@ class NotificationManager:
     ###-------------------------
 
     async def schedule_cooldown(self, user_tg_id: int, kind: NotificationKind,
-                                source_ts: datetime) -> bool:
-        """Ставится в момент записи кулдаун-поля тем же значением source_ts."""
+                                source_ts: datetime,
+                                cooldown: Optional[timedelta] = None) -> bool:
+        """Ставится в момент записи кулдаун-поля тем же значением source_ts.
+
+        cooldown переопределяет статичный срок для игр, где кулдаун настраивается
+        в базе (рейда); без него берётся COOLDOWN_DELTA.
+        """
         return await self.repo.schedule(
             user_tg_id, kind,
-            scheduled_at=source_ts + COOLDOWN_DELTA[kind],
+            scheduled_at=source_ts + (cooldown or COOLDOWN_DELTA[kind]),
             source_ts=source_ts,
         )
 
@@ -134,6 +142,13 @@ class NotificationManager:
             await self.repo.delete(row.id)
             return
 
+        ###Имя нужно для ссылки в каждом виде, поэтому читается один раз до веток;
+        ###кэш к моменту отправки согласован с базой upsert-ом кулдауна
+        user = await self.users.get_user(tg_id=row.user_tg_id)
+        if user is None or user.is_bot:
+            await self.repo.delete(row.id)
+            return
+
         if kind == NotificationKind.ENERGY_FULL:
             ###Энергию мог потратить процесс API, пока уведомление лежало в очереди,
             ###а source_ts у этого вида нет — свежесть бака проверяется срезом из БД
@@ -141,13 +156,14 @@ class NotificationManager:
             if snapshot is None or snapshot.is_bot or snapshot.energy < snapshot.max_energy:
                 await self.repo.delete(row.id)
                 return
-            text = self.dict.energy_full_notification()
+            text = self.dict.energy_full_notification(user.tg_name or "", row.user_tg_id)
             delete_delay = ENERGY_FULL_DELETE_DELAY
         else:
-            ###Кулдаунам нужно только имя в ссылку: срок уже отфильтрован get_due,
-            ###а повторная игра перезаписывает строку тем же upsert — имя берём из кэша
-            user = await self.users.get_user(tg_id=row.user_tg_id)
-            if user is None or user.is_bot:
+            ###Срок уже отфильтрован get_due, а повторная игра перезаписывает строку
+            ###тем же upsert — кулдауну остаётся только подставить имя в ссылку
+            if kind == NotificationKind.RAID_READY and not await RaidManager().is_open():
+                ###Рейд общий: босса могли добить или окно вышло, пока кулдаун остывал,
+                ###и напоминание об атаке на ушедшего босса игроку не нужно
                 await self.repo.delete(row.id)
                 return
             text = self.__cooldown_text(kind, user)
@@ -168,4 +184,6 @@ class NotificationManager:
             return self.dict.dice_ready_notification(name, user.tg_id)
         if kind == NotificationKind.ARENA_READY:
             return self.dict.arena_ready_notification(name, user.tg_id)
+        if kind == NotificationKind.RAID_READY:
+            return self.dict.raid_ready_notification(name, user.tg_id)
         return self.dict.pencil_ready_notification(name, user.tg_id)
