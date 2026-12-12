@@ -23,3 +23,11 @@ services:
       - ./media:/usr/local/jester/JesterAI/media
     environment:
       PYTHONUNBUFFERED: 1
+
+networks:
+  default:
+    name: jesterai_default
+    ipam:
+      config:
+        - subnet: 172.18.0.0/24
+          gateway: 172.18.0.1
