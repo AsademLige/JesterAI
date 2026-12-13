@@ -44,8 +44,9 @@ class StoreManager:
         final_price = final_price * quantity
 
         if (self.customer.money < final_price):
+            msg:str = self.dict.not_enough_money(self.customer)
             self.closeStore()
-            return {"msg":self.dict.not_enough_money(self.customer)}
+            return {"msg": msg}
 
         if (await self.store_repo.create_purchase_transaction(self.selected_product, self.customer, quantity) and
             await self.user_repo.user_item_transaction(self.customer, self.selected_product, quantity) and

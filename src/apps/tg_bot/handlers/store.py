@@ -55,8 +55,6 @@ async def store(callback_query: CallbackQuery, state: FSMContext):
 
     Utils.spawn(close_store_window(answer, message.chat.id, user, store_mr))
 
-###Окошко магазина живёт STORE_WINDOW_SECONDS и уступает место прощанию.
-###Закрываем в фоне: хендлер не должен спать минуту внутри апдейта
 async def close_store_window(answer:Message, chat_id:int, user:User, store_mr:StoreManager):
     if (await Utils.delete_old_message([answer], STORE_WINDOW_SECONDS)):
         exit_message = await bot.send_message(chat_id, dict.store_exit(user), parse_mode=ParseMode.HTML)
