@@ -166,8 +166,7 @@ async def delete_sticker_set(set_id:int) -> str:
     
 async def create_sticker(state_data: Dict[str, Any]) -> str:
     video_paths:List[str] = await media.make_sticker_webm_video(bot, 
-                                                                    state_data["sticker_file_id"], 
-                                                                    state_data["clip_text"])
+                                                                state_data["sticker_file_id"])
     if (video_paths is None):
         return "🔴 Ошибка во время конвертации, закрываем лавочку..."
 
