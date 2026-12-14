@@ -462,7 +462,8 @@ class GinoUserRepository(IUserRepository):
             else:
                 existed_item: UserInventoryLinkORM = await UserInventoryLinkORM.\
                     query.where(and_(UserInventoryLinkORM.product_id == item_id,
-                                     UserInventoryLinkORM.user_id == user.id)).gino.first()
+                                     UserInventoryLinkORM.user_id == user.id,
+                                     UserInventoryLinkORM.meta.isnull())).gino.first()
 
                 if not existed_item or existed_item.quantity < quantity:
                     return False
@@ -471,14 +472,15 @@ class GinoUserRepository(IUserRepository):
 
                 if new_quantity > 0:
                     await UserInventoryLinkORM.update.where(
-                        and_(UserInventoryLinkORM.product_id == item_id, UserInventoryLinkORM.user_id == user.id)
+                        UserInventoryLinkORM.id == existed_item.id
                     ).values(quantity=new_quantity).gino.status()
                 else:
                     await UserInventoryLinkORM.delete.where(
-                        and_(UserInventoryLinkORM.product_id == item_id, UserInventoryLinkORM.user_id == user.id)
+                        UserInventoryLinkORM.id == existed_item.id
                     ).gino.status()
 
-                inventory_item = next((i for i in user.inventory if i.id == item_id), None)
+                inventory_item = next((i for i in user.inventory
+                                       if i.id == item_id and i.instance_id is None), None)
                 if inventory_item:
                     if new_quantity > 0:
                         inventory_item.quantity = new_quantity
