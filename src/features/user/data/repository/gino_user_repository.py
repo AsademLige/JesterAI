@@ -295,55 +295,105 @@ class GinoUserRepository(IUserRepository):
             self.logger.send_log("user_repo", logging.ERROR, f"Update user error: {error}")
             return False
     
-    ###TODO: Можно упростить
     async def user_item_transaction(self, user:User, item:BaseItem, quantity:int = 1) -> bool:
         try:
-            existed_item:UserInventoryLinkORM = await UserInventoryLinkORM.\
+            if (quantity < 0):
+                return await self.__consume_user_items(user, item, -quantity)
+
+            existed_item: UserInventoryLinkORM = await UserInventoryLinkORM.\
                 query.where(and_(UserInventoryLinkORM.product_id == item.id,
-                                 UserInventoryLinkORM.user_id == user.id)).gino.first()
-            
-            new_quantity = quantity
+                                 UserInventoryLinkORM.user_id == user.id,
+                                 UserInventoryLinkORM.meta.isnull())).gino.first()
+
+            new_quantity = quantity if not existed_item else (existed_item.quantity or 0) + quantity
             if (existed_item):
-                new_quantity = existed_item.quantity + quantity
-                await UserInventoryLinkORM.update.where(and_(UserInventoryLinkORM.product_id == item.id,
-                                                          UserInventoryLinkORM.user_id == user.id)).values(
-                quantity=new_quantity).gino.status()
+                await UserInventoryLinkORM.update.where(UserInventoryLinkORM.id == existed_item.id).\
+                    values(quantity=new_quantity).gino.status()
             else:
                 new_item = UserInventoryLinkORM(
                     user_id = user.id,
                     product_id = item.id,
-                    quantity = quantity
+                    quantity = new_quantity
                 )
                 await new_item.create()
 
-            if quantity > 0:
-                await self.bestiary_repo.register_item(user, item)
-
-            inventory_item = next((i for i in user.inventory if i.id == item.id), None)
-
-            if inventory_item:
-                if new_quantity <= 0:
-                    inventory_item.quantity = 0
-                else:
-                    inventory_item.quantity = new_quantity
-            elif new_quantity > 0:
-                new_dto = InventoryItem(
-                    id=item.id,
-                    user_id=user.id,
-                    quantity=new_quantity,
-                    price=item.price,
-                    title=item.title,
-                    tag=item.tag,
-                    description=item.description,
-                    action=item.action,
-                    utf8_icon=item.utf8_icon
-                )
-                user.inventory.append(new_dto)
+            await self.bestiary_repo.register_item(user, item)
+            await self.__sync_cached_item(user, item)
 
             return True
         except Exception as error:
             self.logger.send_log("user_repo", logging.ERROR, f"item transaction error: {error}")
             return False
+
+    async def __consume_user_items(self, user:User, item:BaseItem, need:int) -> bool:
+        """Списание выбранного предмета: конкретной строки-экземпляра либо стопок.
+        Ранее UPDATE шёл по product_id и перезаписывал все строки предмета одним числом."""
+        meta = getattr(item, "meta", None) or {}
+        instance_id = getattr(item, "instance_id", None)
+
+        filters = [UserInventoryLinkORM.product_id == item.id,
+                   UserInventoryLinkORM.user_id == user.id]
+        if (meta.get("instance_ids")):
+            filters.append(UserInventoryLinkORM.id.in_(meta["instance_ids"]))
+        elif (instance_id is not None):
+            filters.append(UserInventoryLinkORM.id == instance_id)
+        else:
+            filters.append(UserInventoryLinkORM.meta.isnull())
+
+        rows = await UserInventoryLinkORM.query.where(and_(*filters)).\
+            order_by(UserInventoryLinkORM.id).gino.all()
+
+        if (sum(row.quantity or 0 for row in rows) < need):
+            self.logger.send_log("user_repo", logging.WARNING,
+                                 f"item {item.id} consume {need}, user {user.id} has less")
+            return False
+
+        left = need
+        for row in rows:
+            if (left <= 0 or not row.quantity or row.quantity <= 0):
+                continue
+            take = min(row.quantity, left)
+            left -= take
+            rest = row.quantity - take
+            if (rest > 0):
+                await UserInventoryLinkORM.update.where(UserInventoryLinkORM.id == row.id).\
+                    values(quantity=rest).gino.status()
+            else:
+                await UserInventoryLinkORM.delete.where(UserInventoryLinkORM.id == row.id).gino.status()
+
+        await self.__sync_cached_item(user, item)
+
+        return True
+
+    async def __sync_cached_item(self, user:User, item:BaseItem) -> None:
+        """Кэш-карта инвентаря пересобирается по строкам базы: стопка и каждый экземпляр
+        отдельно, иначе после списания в /me висят несуществующие предметы."""
+        rows = await UserInventoryLinkORM.query.where(and_(UserInventoryLinkORM.product_id == item.id,
+                                                           UserInventoryLinkORM.user_id == user.id)).gino.all()
+        rows = [row for row in rows if (row.quantity or 0) > 0]
+        stacked = sum(row.quantity for row in rows if not row.meta)
+        instances = {row.id: row.quantity for row in rows if row.meta}
+
+        for cached in [i for i in user.inventory if i.id == item.id]:
+            new_quantity = stacked if cached.instance_id is None else instances.pop(cached.instance_id, 0)
+            if (new_quantity <= 0):
+                user.inventory.remove(cached)
+            else:
+                cached.quantity = new_quantity
+
+        if (stacked > 0 and not any(i.id == item.id and i.instance_id is None for i in user.inventory)):
+            new_dto = InventoryItem(
+                id=item.id,
+                user_id=user.id,
+                quantity=stacked,
+                price=item.price,
+                title=item.title,
+                tag=item.tag,
+                description=item.description,
+                action=item.action,
+                utf8_icon=item.utf8_icon
+            )
+            user.inventory.append(new_dto)
 
     async def add_item_instance(self, user: User, item: BaseItem, meta: Optional[dict] = None) -> Optional[int]:
         try:
