@@ -46,6 +46,8 @@ class GinoBattleRepository:
                    BattleORM.status != "end",
                    started_search,
                 )).order_by(desc(BattleORM.id)).gino.first()
+            if not battle_db:
+                return None
             battle = Battle.model_validate(battle_db)
             return battle
         except Exception as error:
@@ -58,6 +60,8 @@ class GinoBattleRepository:
                 and_(
                     BattleORM.id == battle_id,
                 )).gino.first()
+            if not battle_db:
+                return None
             battle = Battle.model_validate(battle_db)
             return battle
         except Exception as error:
