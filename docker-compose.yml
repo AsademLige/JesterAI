@@ -20,7 +20,7 @@ services:
     restart: always
     env_file: .env
     volumes:
-      - ./media:/usr/local/jester/JesterAI/media
+      - ./media:/app/media
     environment:
       PYTHONUNBUFFERED: 1
 
