@@ -166,7 +166,7 @@ class ApiToBotNotifier:
                 parse_mode=ParseMode.HTML
             )
             
-            if delete_after:
+            if delete_after and delete_after > 0:
                 asyncio.create_task(self._delete_message_delayed(message, delete_after))
                 
         except TelegramBadRequest as e:
