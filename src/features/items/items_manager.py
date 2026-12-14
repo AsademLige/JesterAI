@@ -21,9 +21,10 @@ import json
 
 
 def get_instance_sell_price(item: InventoryItem, weight_kg: Optional[float]) -> int:
-    """Цена продажи одного экземпляра: половина стоимости предмета,
+    """Цена продажи одного экземпляра: четверть стоимости предмета (магазинная
+    цена удвоена, продажа остаётся на уровне прежней половины),
     для взвешенных (рыба) — множитель по весу 0.5 + вес/4 (2 кг = базовая цена)."""
-    base = item.price // 2
+    base = item.price // 4
     if weight_kg:
         base = int(base * (0.5 + float(weight_kg) / 4))
     return base
