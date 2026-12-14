@@ -303,7 +303,7 @@ class GinoUserRepository(IUserRepository):
             existed_item: UserInventoryLinkORM = await UserInventoryLinkORM.\
                 query.where(and_(UserInventoryLinkORM.product_id == item.id,
                                  UserInventoryLinkORM.user_id == user.id,
-                                 UserInventoryLinkORM.meta.isnull())).gino.first()
+                                 UserInventoryLinkORM.meta.is_(None))).gino.first()
 
             new_quantity = quantity if not existed_item else (existed_item.quantity or 0) + quantity
             if (existed_item):
@@ -338,7 +338,7 @@ class GinoUserRepository(IUserRepository):
         elif (instance_id is not None):
             filters.append(UserInventoryLinkORM.id == instance_id)
         else:
-            filters.append(UserInventoryLinkORM.meta.isnull())
+            filters.append(UserInventoryLinkORM.meta.is_(None))
 
         rows = await UserInventoryLinkORM.query.where(and_(*filters)).\
             order_by(UserInventoryLinkORM.id).gino.all()
@@ -463,7 +463,7 @@ class GinoUserRepository(IUserRepository):
                 existed_item: UserInventoryLinkORM = await UserInventoryLinkORM.\
                     query.where(and_(UserInventoryLinkORM.product_id == item_id,
                                      UserInventoryLinkORM.user_id == user.id,
-                                     UserInventoryLinkORM.meta.isnull())).gino.first()
+                                     UserInventoryLinkORM.meta.is_(None))).gino.first()
 
                 if not existed_item or existed_item.quantity < quantity:
                     return False
