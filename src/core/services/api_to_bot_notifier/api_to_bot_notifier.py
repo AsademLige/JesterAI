@@ -13,6 +13,11 @@ import json
 
 logger = logging.getLogger(__name__)
 
+NOTIFICATIONS_CHANNEL = "bot_notifications"
+LISTENER_POLL_TIMEOUT = 1.0
+LISTENER_RECONNECT_DELAY = 2.0
+LISTENER_CLOSE_TIMEOUT = 5.0
+
 class ApiToBotNotifier:
     _instance = None
     _initialized = False
@@ -31,6 +36,7 @@ class ApiToBotNotifier:
             self.pending_messages = {}
             self._pending_requests = {}
             self.broadcaster = None
+            self._listener_task = None
             # Формат: { user_tg_id: {"message_id": int, "chat_id": int} }
             self.pending_messages = {}
             self._initialized = True
@@ -40,34 +46,76 @@ class ApiToBotNotifier:
         self.broadcaster = broadcaster
 
     async def redis_listener(self):
+        """Внешний контур: соединение с Redis рвётся, а подписка на события — нет.
+        Выход из метода равен тишине в каналах, поэтому крутимся вечно и переподключаемся."""
+        while True:
+            try:
+                await self._listen_notifications()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.error(f"Redis listener crashed: {e}. Re-subscribing in {LISTENER_RECONNECT_DELAY}s", exc_info=True)
+            await asyncio.sleep(LISTENER_RECONNECT_DELAY)
+
+    def spawn_redis_listener(self):
+        """Запуск слушателя фоновой задачей, которую перезапускают и её держат сильной ссылкой,
+        иначе asyncio собирает её в мусор до завершения."""
+        task = asyncio.create_task(self.redis_listener())
+        task.add_done_callback(self._on_listener_done)
+        self._listener_task = task
+        return task
+
+    def _on_listener_done(self, task: asyncio.Task) -> None:
+        if task.cancelled():
+            logger.warning("Redis listener task cancelled")
+            return
+        exc = task.exception()
+        logger.error(f"Redis listener task died: {exc}. Restarting it", exc_info=exc)
+        self.spawn_redis_listener()
+
+    async def _listen_notifications(self):
         redis_client = Redis(host='redis-broker', port=6379, decode_responses=True)
         pubsub = redis_client.pubsub()
-        
+
         try:
-            await pubsub.subscribe("bot_notifications")
-            logger.info("Redis listener started, subscribed to 'bot_notifications'")
-            
-            async for message in pubsub.listen():
-                if message['type'] != 'message':
+            await pubsub.subscribe(NOTIFICATIONS_CHANNEL)
+            logger.info(f"Redis listener started, subscribed to '{NOTIFICATIONS_CHANNEL}'")
+
+            while True:
+                try:
+                    message = await pubsub.get_message(
+                        ignore_subscribe_messages=True, timeout=LISTENER_POLL_TIMEOUT)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    raise RuntimeError(f"Subscription to '{NOTIFICATIONS_CHANNEL}' lost") from e
+
+                if message is None:
                     continue
-                
+
                 try:
                     await self._process_message(message)
+                except asyncio.CancelledError:
+                    raise
                 except Exception as e:
                     logger.error(f"Error processing message: {e}", exc_info=True)
-                    
-        except asyncio.CancelledError:
-            logger.info("Redis listener cancelled, cleaning up...")
-        except Exception as e:
-            logger.error(f"Redis listener error: {e}", exc_info=True)
         finally:
-            try:
-                await pubsub.unsubscribe("bot_notifications")
-                await pubsub.close()
-                await redis_client.close()
-            except Exception as e:
-                logger.warning(f"Error closing pubsub/redis: {e}")
+            await self._close_quietly(pubsub)
+            await self._close_quietly(redis_client)
             logger.info("Redis listener stopped")
+
+    @staticmethod
+    async def _close_quietly(closer):
+        """Закрытие не должно утаскивать за собой переподключение:
+        именно непроглоченный RuntimeError в finally убивал слушателя навсегда."""
+        aclose = getattr(closer, "aclose", None)
+        close = aclose if aclose is not None else getattr(closer, "close", None)
+        if close is None:
+            return
+        try:
+            await asyncio.wait_for(close(), timeout=LISTENER_CLOSE_TIMEOUT)
+        except Exception as e:
+            logger.warning(f"Error while closing redis resource: {e}")
 
     async def _process_message(self, message: dict):
         raw_data = message["data"]

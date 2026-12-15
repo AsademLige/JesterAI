@@ -95,7 +95,7 @@ async def main():
     api_to_bot_notifier.bind_broadcaster(raid_broadcast)
     dp['api_to_bot_notifier'] = api_to_bot_notifier
     await dict.init()
-    asyncio.create_task(api_to_bot_notifier.redis_listener())
+    api_to_bot_notifier.spawn_redis_listener()
     await Scheduler.sql_alchemy(event_handler.handle_event,
                              user_repo=user_repository,
                              store_repo=store_repository,
