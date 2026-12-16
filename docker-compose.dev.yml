@@ -1,0 +1,49 @@
+services:
+  api:
+    volumes:
+      - ./src:/app/src
+    environment:
+      - DEBUG=1
+      - ENVIRONMENT=development
+
+  bot:
+    volumes:
+      - ./media:/usr/local/jester/JesterAI/media
+
+  frontend:
+    image: python:3.11-alpine
+    working_dir: /app
+    volumes:
+      - ./src/core/services/mini_app_gladiators:/app/gladiators:ro
+      - ./src/core/services/mini_app_fighting:/app/hunting:ro
+      - ./src/core/services/mini_app_fishing:/app/fishing:ro
+      - ./dev_proxy.py:/tools/dev_proxy.py:ro
+    environment:
+      - DOCROOT=/app
+      - API_URL=http://api:8000
+      - API_PATH_PREFIX=/api
+      - PORT=5173
+    ports:
+      - "5175:5173"
+    command: python3 /tools/dev_proxy.py
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  pinggy-frontend:
+    image: alpine:latest
+    restart: unless-stopped
+    volumes:
+      - .:/app
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        : > /app/frontend_url.txt
+        trap ': > /app/frontend_url.txt' EXIT
+        apk add --no-cache openssh-client grep || exit 1
+        ssh -T -p 443 -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 80:frontend:5173 free.pinggy.io 2>&1 |
+          tee /dev/stderr |
+          grep --line-buffered -Eo 'https://[a-zA-Z0-9.-]+\.free\.pinggy\.net' > /app/frontend_url.txt
+    depends_on:
+      - frontend
+      - api
