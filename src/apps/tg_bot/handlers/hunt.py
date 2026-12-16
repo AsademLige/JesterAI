@@ -38,6 +38,9 @@ def get_redis_client() -> Redis:
 async def hunt_init(callback_query: CallbackQuery, bot_name:str):
     message = callback_query.message
     user: User = await user_repo.get_user(callback_query.from_user.id)
+    ###Энергию восстанавливает API: без перечитывания кнопка отказывала игроку,
+    ###у которого бак уже полон, и наоборот пропускала запрос с пустым баком
+    await user_repo.refresh_energy(user)
 
     if user.energy <= 0:
         answer = await bot.send_message(

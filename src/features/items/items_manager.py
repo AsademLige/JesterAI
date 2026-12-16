@@ -86,38 +86,42 @@ class ItemsManager():
         if (ItemActions.energy.name in effects):
             energy_per_unit:int = Utils.try_parse_int(effects[ItemActions.energy.name])
             spoiled:int = self.__roll_spoiled(quantity)
-            energy:int = energy_per_unit * (quantity - spoiled) - energy_per_unit * spoiled
+            good:int = quantity - spoiled
+            gain:int = energy_per_unit * good
+            loss:int = energy_per_unit * spoiled
+            energy:int = gain - loss
             await self.energy_change_effect(user, target if target else user, item, energy, quantity)
-            args = {"user_link1":user_link, 
-                    "user_link2":target_link,
-                    "item_title":f"<code>{item.title}</code>",
-                    "energy": energy,
-                    "spoiled": spoiled,
-                    **self.dict.random_member()}
-            if spoiled:
+            base_args = {"user_link1":user_link,
+                         "user_link2":target_link,
+                         "item_title":f"<code>{item.title}</code>",
+                         **self.dict.random_member()}
+            if good > 0:
+                message = self.dict.energy_add_target if target else self.dict.energy_add
+                usage_result += f"{tp.text_replacement(message, {**base_args, 'energy': gain}, recursive_parse_args=True)}\n"
+            if spoiled > 0:
                 harmful_hit = harmful_hit or energy < 0
                 message = self.dict.energy_spoiled_target if target else self.dict.energy_spoiled
-            else:
-                message = self.dict.energy_add_target if target else self.dict.energy_add
-            usage_result += f"{tp.text_replacement(message,args, recursive_parse_args=True)}\n"
+                usage_result += f"{tp.text_replacement(message, {**base_args, 'spoiled_note': self.dict.spoiled_note(spoiled), 'energy': -loss}, recursive_parse_args=True)}\n"
             
         if (ItemActions.add_length.name in effects):
             length_per_unit:int = Utils.try_parse_int(effects[ItemActions.add_length.name])
             spoiled:int = self.__roll_spoiled(quantity)
-            length:int = length_per_unit * (quantity - spoiled) - length_per_unit * spoiled
+            good:int = quantity - spoiled
+            gain:int = length_per_unit * good
+            loss:int = length_per_unit * spoiled
+            length:int = gain - loss
             await self.length_change_effect(user, target if target else user, item, length, quantity)
-            args = {"user_link1":user_link,
-                    "user_link2":target_link,
-                    "item_title":f"<code>{item.title}</code>",
-                    "length": self.dict.length_wrapper(length),
-                    "spoiled": spoiled,
-                    **self.dict.random_member()}
-            if spoiled:
+            base_args = {"user_link1":user_link,
+                         "user_link2":target_link,
+                         "item_title":f"<code>{item.title}</code>",
+                         **self.dict.random_member()}
+            if good > 0:
+                message = self.dict.length_add_target if target else self.dict.length_add
+                usage_result += f"{tp.text_replacement(message, {**base_args, 'length': self.dict.length_wrapper(gain)}, recursive_parse_args=True)}\n"
+            if spoiled > 0:
                 harmful_hit = harmful_hit or length < 0
                 message = self.dict.length_spoiled_target if target else self.dict.length_spoiled
-            else:
-                message = self.dict.length_add_target if target else self.dict.length_add
-            usage_result += f"{tp.text_replacement(message,args, recursive_parse_args=True)}\n"
+                usage_result += f"{tp.text_replacement(message, {**base_args, 'spoiled_note': self.dict.spoiled_note(spoiled), 'length': self.dict.length_wrapper(-loss)}, recursive_parse_args=True)}\n"
 
         if (ItemActions.pencil_timer_decresc.name in effects and
             await self.reset_pencil_timer(user, target if target else user, item)):
@@ -143,10 +147,10 @@ class ItemsManager():
                 args = {"user_link1":user_link,
                     "user_link2":target_link,
                     "item_title":f"<code>{item.title}</code>",
-                    "steal_item_title": f"<code>{item.title}</code>"}
+                    "steal_item_title": f"<code>{steal_item.title}</code>"}
                 usage_result += f"{tp.text_replacement(self.dict.item_steal_usage, args, recursive_parse_args=True)}\n"
             else:
-                usage_result += f"🐀 Попытка кражи не удалась, {user_link} оказался нищуком!\n"
+                usage_result += f"🐀 Попытка кражи не удалась, {target_link} оказался нищуком!\n"
 
         if (ItemActions.steal_money.name in effects):
             steal_count = Utils.try_parse_int(effects[ItemActions.steal_money.name]) * quantity
@@ -202,13 +206,32 @@ class ItemsManager():
             return True
 
     async def energy_change_effect(self, user: User, target:User, item:InventoryItem, energy:int, quantity:int = 1) -> bool:
-            ###Энергия меняется у цели, а не у применяющего — иначе предмет
-            ###на другом игроке списывался от устаревшего значения своего кэша
             if (await self.user_repo.update(target, energy=target.energy + energy) 
                 and await self.user_repo.user_item_transaction(user, item, -quantity)):
                 await sync_energy_timer(target)
                 return True
     
+    def find_timer_reset_item(self, user:User, effect_name:str) -> Optional[InventoryItem]:
+        """Первый предмет инвентаря (котёл), чей action содержит эффект сброса таймера."""
+        for item in user.inventory or []:
+            if (not item.action):
+                continue
+            try:
+                effects = json.loads(item.action).get(ItemActions.effects.name) or {}
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            if effect_name in effects:
+                return item
+        return None
+
+    async def consume_timer_reset_item(self, user:User, item:InventoryItem, effect_name:str) -> bool:
+        """Списать котёл и сбросить соответствующий таймер."""
+        if (effect_name == ItemActions.dice_timer_decresc.name):
+            return await self.reset_dice_game_timer(user, user, item)
+        if (effect_name == ItemActions.pencil_timer_decresc.name):
+            return await self.reset_pencil_timer(user, user, item)
+        return False
+
     async def reset_dice_game_timer(self, user: User, target:User, item:InventoryItem) -> bool:
         if (await self.user_repo.update(target, last_dice_play=datetime.now() - timedelta(hours=1)) 
             and await self.user_repo.user_item_transaction(user, item, -1)):
@@ -278,7 +301,6 @@ class ItemsManager():
                 lines.append(f"{self.__loto_win_combo()} — выигрыш {self.dict.money_wrapper(money)}")
                 continue
 
-            ###Выигрыш предметом; если пул пуст — откатываемся в деньги
             tag = random.choices([DropTags.common, DropTags.rare, DropTags.epic],
                                  weights=[70, 25, 5])[0]
             prize = await self.user_repo.get_random_item_by_tag(tag)

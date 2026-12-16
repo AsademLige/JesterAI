@@ -16,6 +16,7 @@ from core.utils.app_herald import AppHerald
 from core.data.data_base import DataBase
 from typing import Any, List, Optional
 from core.consts.config import Prefs
+from core.consts.consts import Consts
 from sqlalchemy import func, select
 from cachetools import TTLCache
 from sqlalchemy import and_
@@ -45,6 +46,9 @@ class GinoUserRepository(IUserRepository):
 
     def _add_to_cache(self, user: User) -> None:
         """метод заполнения кэш-карт User"""
+        if not Consts.REPOSITORY_CACHE_ENABLED:
+            return
+
         self._cache[user.id] = user
         self._tg_id_map[user.tg_id] = user.id
 
@@ -487,9 +491,11 @@ class GinoUserRepository(IUserRepository):
                     else:
                         user.inventory.remove(inventory_item)
 
-            total_refund = refund_price
-            user.money += total_refund
-            await self.update(user, money=user.money)
+            new_money = await self.add_money(user, refund_price)
+            if new_money is None:
+                self.logger.send_log("user_repo", logging.ERROR,
+                                     f"item sell payout failed, instance may be lost: user {user.id} sum {refund_price}")
+                return False
 
             return True
         except Exception as error:
@@ -544,6 +550,50 @@ class GinoUserRepository(IUserRepository):
         cached_user = self._cache.get(user.id)
         if cached_user:
             cached_user.energy = new_energy
+
+    async def refresh_energy(self, user: User) -> int:
+        """Энергию меняют оба процесса: бот выдаёт её предметами и лото, API
+        списывает и восстанавливает, а кэш у каждого свой и живёт сутки.
+        Перед показом и перед решением о списании значение перечитывается из базы,
+        иначе /me и мини-игры показывают разный бак."""
+        try:
+            row = await select([UserORM.energy]).where(UserORM.id == user.id).gino.first()
+        except Exception as error:
+            self.logger.send_log("user_repo", logging.ERROR, f"refresh energy error: {error}")
+            return user.energy
+
+        if row is None:
+            return user.energy
+
+        self.__sync_cached_energy(user, row[0] if row[0] is not None else 0)
+        return user.energy
+
+    async def add_money(self, user: User, amount: int) -> Optional[int]:
+        """Атомарное начисление денег: продажи идут и из бота, и из мини-игр,
+        а кэш каждого процесса свой — запись с устаревшего значения затёрла бы
+        чужую выплату. Возвращает новый баланс."""
+        try:
+            stmt = UserORM.update.where(
+                UserORM.id == user.id
+            ).values(
+                money=UserORM.money + amount
+            ).returning(UserORM.money)
+
+            new_money = await db.scalar(stmt)
+            if new_money is None:
+                return None
+
+            self.__sync_cached_money(user, new_money)
+            return new_money
+        except Exception as error:
+            self.logger.send_log("user_repo", logging.ERROR, f"add money error: {error}")
+            return None
+
+    def __sync_cached_money(self, user: User, new_money: int) -> None:
+        user.money = new_money
+        cached_user = self._cache.get(user.id)
+        if cached_user:
+            cached_user.money = new_money
 
     async def update_users_money_by_chat(self, chat_id: int, money:int) -> bool:
         try:

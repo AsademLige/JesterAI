@@ -48,6 +48,15 @@ class InventoryCF(CallbackData, prefix="fab_inventory"):
     user_id: Optional[int] = None
     page: int = 1
 
+class PurchasedItemCF(CallbackData, prefix="fab_purchased"):
+    action: str
+    item_id: Optional[int] = None
+    user_id: Optional[int] = None
+
+class PencilTimerCF(CallbackData, prefix="fab_pencil"):
+    action: str
+    user_id: Optional[int] = None
+
 class BattleCF(CallbackData, prefix="fab_battle"):
     action: str
     part: Optional[int] = None

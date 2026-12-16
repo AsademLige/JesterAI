@@ -7,6 +7,8 @@ from features.game_engine.data.repository.gino_bot_settings_repository import Gi
 from apps.tg_bot.keyboards.callback_fabrics import DiceGameCF, GambaChoiceCF, GladiatorsCF, TrashLotoCF
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.gamba_house.domain.trash_loto_manager import TrashLotoManager
+from features.items.items_manager import ItemsManager, ItemActions
+from core.utils.text_processing import TextProcessing as tp
 from apps.tg_bot.keyboards.gamba_house_keyboard import GambaHouseKeyboard
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from apps.tg_bot.providers.random_provider import TelegramRandomProvider
@@ -46,6 +48,7 @@ user_repo:GinoUserRepository = GinoUserRepository()
 
 dice_manager = DiceGameManager(dict)
 trash_loto_manager = TrashLotoManager(dict)
+items_mg:ItemsManager = ItemsManager(user_repo)
 
 game_controller = GameController(user_repo, GinoMonstersRepository())
 
@@ -92,6 +95,8 @@ async def process_gamba_house(user_tg_id: int, message: Message, state: FSMConte
 
     dice_delta:Optional[timedelta] = await dice_manager.check_cool_down(user)
     dice_cooldown:Optional[str] = Utils.timedelta_to_hhmm(dice_delta) if dice_delta else None
+    dice_reset_available:bool = (bool(dice_cooldown) and Consts.TIMER_RESET_ITEMS_ENABLED and
+        items_mg.find_timer_reset_item(user, ItemActions.dice_timer_decresc.name) is not None)
 
     arena_cooldown:Optional[str] = None
     if (user.last_gladiators_bet):
@@ -100,7 +105,8 @@ async def process_gamba_house(user_tg_id: int, message: Message, state: FSMConte
             arena_cooldown = Utils.timedelta_to_hhmm(arena_delta)
 
     answer = await bot.send_photo(message.chat.id, photo, caption=dict.gamba_house_description(total, user),
-                                    reply_markup=gamba_house_kb.gamba_choice(user, dice_cooldown, arena_cooldown),
+                                    reply_markup=gamba_house_kb.gamba_choice(user, dice_cooldown, arena_cooldown,
+                                                                            dice_reset_available),
                                     parse_mode=ParseMode.HTML)
     
     await Utils.delete_old_message([answer], 15)
@@ -130,24 +136,40 @@ async def dice_game(callback: CallbackQuery, callback_data: DiceGameCF, state: F
         return
     
     delta = await dice_manager.check_cool_down(user)
+    reset_note:str = ""
     if delta:
-        answer = await bot.send_message(callback.message.chat.id, dict.timer_message(user, Utils.timedelta_to_hhmm(delta)),
-                                        parse_mode=ParseMode.HTML)
-        return await Utils.delete_old_message([answer], 10)
+        cauldron = (items_mg.find_timer_reset_item(user, ItemActions.dice_timer_decresc.name)
+                    if Consts.TIMER_RESET_ITEMS_ENABLED else None)
+        if (not cauldron) or (not await items_mg.consume_timer_reset_item(
+                user, cauldron, ItemActions.dice_timer_decresc.name)):
+            answer = await bot.send_message(callback.message.chat.id, dict.timer_message(user, Utils.timedelta_to_hhmm(delta)),
+                                            parse_mode=ParseMode.HTML)
+            return await Utils.delete_old_message([answer], 10)
+        reset_note = tp.text_replacement(dict.dice_timer_reset_by_item, {
+            "user_link": dict.get_user_link(user.tg_name, user.tg_id),
+            "item_title": f"<code>{cauldron.title}</code>",
+            **dict.random_member()}, recursive_parse_args=True) + "\n"
 
     photo = FSInputFile(os.path.join(Consts.IMAGES_DIR, f"dices.webp"))
-    await bot.send_photo(callback.message.chat.id, photo, caption=dict.dice_game_start, 
+    await bot.send_photo(callback.message.chat.id, photo,
+                     caption=reset_note + dict.dice_game_start + "\n" + dict.dice_game_rules,
                      reply_markup = gamba_house_kb.dice_choice(user),
                      parse_mode=ParseMode.HTML)
     await callback.message.delete()
     await state.update_data(user = user)
 
-###Дайсы крутятся, монетки мутятся
-@rt.callback_query(DiceGameCF.filter(F.action))
+DICE_BETS:List[str] = ["smaller", "equal", "bigger"]
+
+@rt.callback_query(DiceGameCF.filter(F.action.in_(DICE_BETS)))
 async def dice_game_start(callback: CallbackQuery, callback_data: DiceGameCF, state: FSMContext):
+    await callback.answer()
+
     state_data = await state.get_data()
     if (not 'user' in state_data): return
     user:User = state_data["user"]
+
+    if (callback_data.user_id and user.tg_id != callback_data.user_id):
+        return
 
     await callback.message.delete()
 
@@ -156,6 +178,18 @@ async def dice_game_start(callback: CallbackQuery, callback_data: DiceGameCF, st
     msg = await bot.send_message(callback.message.chat.id, result["msg"], parse_mode=ParseMode.HTML)    
     messages_to_delete = result["roll_result"] + [msg]
     await Utils.delete_old_message(messages_to_delete, 10)
+
+@rt.callback_query(DiceGameCF.filter(F.action.in_(["exit", "rules"])))
+async def dice_game_exit(callback: CallbackQuery, callback_data: DiceGameCF):
+    await callback.answer()
+
+    if (callback_data.user_id != callback.from_user.id):
+        return
+
+    try:
+        await callback.message.delete()
+    except:
+        pass
 
 ###Меню треш лото
 @rt.callback_query(TrashLotoCF.filter(F.action == "trash_loto_menu"))

@@ -8,6 +8,7 @@ from features.store.data.models.user_purchased_orm import UserPurchasedORM
 from features.items.data.models.store_item_dto import StoreItem
 from features.items.data.models.item_orm import ItemORM
 from core.utils.app_herald import AppHerald
+from core.consts.consts import Consts
 from sqlalchemy import and_, select
 from typing import List, Optional
 from cachetools import TTLCache
@@ -69,7 +70,8 @@ class GinoStoreRepository(IStoreRepository):
                     store_item_dto = StoreItem.from_orm_objects(db_item, 
                                                                 db_warehouse_item, 
                                                                 db_product_discount_item) 
-                    self._cache[db_item.id] = store_item_dto
+                    if Consts.REPOSITORY_CACHE_ENABLED:
+                        self._cache[db_item.id] = store_item_dto
                     store_items.append(store_item_dto)
 
             now = datetime.now()

@@ -1,11 +1,11 @@
 from features.items.data.models.store_item_dto import StoreItem
-from apps.tg_bot.keyboards.callback_fabrics import StoreCF
+from apps.tg_bot.keyboards.callback_fabrics import PurchasedItemCF, StoreCF
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from features.user.data.dtos.user_dto import User
 from aiogram.types import InlineKeyboardMarkup
 from core.consts.dictionary import Dictionary
 from core.consts.config import Prefs
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 prefs = Prefs()
 dict = Dictionary()
@@ -70,12 +70,19 @@ class StoreKeyboard():
         
         return builder.as_markup()
 
-    def buy_more(self) -> InlineKeyboardMarkup:
+    def buy_more(self, product_id:Optional[int] = None,
+                 user_id:Optional[int] = None) -> InlineKeyboardMarkup:
         builder = InlineKeyboardBuilder()
+
+        if (product_id and user_id):
+            builder.button(text="🎒 В инвентарь",
+                callback_data=PurchasedItemCF(action="inv",
+                                              item_id=product_id,
+                                              user_id=user_id))
 
         builder.button(text="🛒 Купить еще", 
                         callback_data="hub_store")
 
-        builder.adjust(1)
+        builder.adjust(2 if (product_id and user_id) else 1)
         return builder.as_markup()
         

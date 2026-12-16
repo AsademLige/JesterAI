@@ -50,7 +50,8 @@ class GameEngine:
         for user in users:
             try:
                 settings: Optional[BotSettings] = await self.settings_repo.get_settings(user.chat_id)
-                if settings and user.energy < settings.max_users_energy:
+                energy = await self.user_repo.refresh_energy(user)
+                if settings and energy < settings.max_users_energy:
                     await self.timers.ensure(user.tg_id, self.__restore_seconds(settings))
             except Exception as error:
                 self.logger.warning(f"seed timer failed for {user.tg_id}: {error}")

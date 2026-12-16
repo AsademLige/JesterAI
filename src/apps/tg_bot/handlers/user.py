@@ -1,5 +1,6 @@
 from features.game_engine.data.repository.gino_bot_settings_repository import GinoBotSettingsRepository
-from features.items.items_manager import ItemsManager, get_item_sell_price, get_instance_sell_price
+from domain.controllers.rights_controller import RightsController
+from features.items.items_manager import ItemsManager, ItemActions, get_item_sell_price, get_instance_sell_price
 from features.game_engine.data.repository.gino_energy_timer_repository import GinoEnergyTimerRepository
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from apps.tg_bot.keyboards.interactive_keyboard import InteractiveKeyboard
@@ -8,7 +9,8 @@ from features.notifications.data.models.notification_dto import NotificationKind
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from features.items.data.models.inventory_item_dto import InventoryItem
 from core.consts.dictionary import Dictionary, group_inventory_items
-from apps.tg_bot.keyboards.callback_fabrics import InventoryCF, NotificationSettingsCF
+from apps.tg_bot.keyboards.callback_fabrics import InventoryCF, NotificationSettingsCF, PencilTimerCF
+from core.utils.text_processing import TextProcessing as tp
 from features.user.domain.user_manager import UserManager
 from features.achievement.domain.achievement_manager import AchievementManager
 from features.user.data.dtos.user_dto import User
@@ -18,12 +20,14 @@ from apps.tg_bot.commands import Commands as cn
 from aiogram.fsm.context import FSMContext
 from core.data.data_base import DataBase
 from core.consts.config import Prefs
+from core.consts.consts import Consts
 from aiogram.enums import ParseMode
 from core.utils.utils import Utils
 from aiogram.types import Message
 from aiogram import Router, F
 from typing import List
 from aiogram import Bot
+import asyncio
 
 prefs = Prefs()
 dict = Dictionary()
@@ -57,7 +61,45 @@ async def pencil_change(message: Message, state: FSMContext):
     result = await user_mr.pencil_change(user, chat_id=message.chat.id)
     msg = result["error"] if ('error' in result) else result["msg"]
 
+    cauldron = (items_mg.find_timer_reset_item(user, ItemActions.pencil_timer_decresc.name)
+                if (result.get("timer") and Consts.TIMER_RESET_ITEMS_ENABLED) else None)
+    if (cauldron):
+        await bot.send_message(message.chat.id, msg,
+                               reply_markup=interactive_kb.pencil_timer_reset(user),
+                               parse_mode=ParseMode.HTML)
+        return
+
     await bot.send_message(message.chat.id, msg, parse_mode=ParseMode.HTML)
+
+
+###Сброс таймера /pencil котлом прямо на сообщении о кулдауне
+@rt.callback_query(PencilTimerCF.filter(F.action == "reset"))
+async def on_pencil_timer_reset(callback: CallbackQuery, callback_data: PencilTimerCF):
+    if (callback_data.user_id != callback.from_user.id):
+        return
+
+    await callback.answer()
+
+    user: User = await repository.get_user(callback.from_user.id)
+    cauldron = items_mg.find_timer_reset_item(user, ItemActions.pencil_timer_decresc.name)
+    if (not cauldron) or (not await items_mg.consume_timer_reset_item(
+            user, cauldron, ItemActions.pencil_timer_decresc.name)):
+        answer = await bot.send_message(callback.message.chat.id,
+                                        "⏱️ Котёл не списался: попробуй применить его из инвентаря",
+                                        parse_mode=ParseMode.HTML)
+        await Utils.delete_old_message([answer], 10)
+        return
+
+    result = await user_mr.pencil_change(user, chat_id=callback.message.chat.id)
+    msg = result["error"] if ('error' in result) else result["msg"]
+
+    try:
+        await callback.message.delete()
+    except:
+        pass
+
+    answer = await bot.send_message(callback.message.chat.id, msg, parse_mode=ParseMode.HTML)
+    await Utils.delete_old_message([answer], 60)
         
 
 ###Получение информации о пользователе
@@ -73,6 +115,9 @@ async def user_information(message: Message,
         return
     
     user: User = await repository.get_user(message.from_user.id)
+    ###Восстановлением энергии занимается API, своего кэша у бота нет —
+    ###значение перечитывается, иначе профиль отстаёт от мини-игр
+    await repository.refresh_energy(user)
     await state.update_data(user=user)
 
     ###Срок восстановления энергии лежит в базе — читаем напрямую,
@@ -163,6 +208,7 @@ async def on_notification_settings_back(callback: CallbackQuery, callback_data: 
         return
 
     user: User = await repository.get_user(callback.from_user.id)
+    await repository.refresh_energy(user)
     await state.update_data(user=user)
 
     restore_at = await energy_timers.get_restore_at(user.tg_id)
@@ -279,7 +325,11 @@ async def on_item_target_select(callback: CallbackQuery, callback_data: Inventor
     if (user.tg_id != callback_data.user_id):
         return
     
-    users: List[User] = await repository.get_users(callback.message.chat.id)
+    chat_id:int = callback.message.chat.id
+    users: List[User] = await repository.get_users(chat_id)
+    still_in_chat = await asyncio.gather(*[RightsController.check_is_member(chat_id, cand.tg_id) for cand in users])
+    users = [cand for cand, present in zip(users, still_in_chat) if present]
+
     await callback.message.edit_text(dict.select_target,
                                         reply_markup=interactive_kb.select_target(users, user, quantity=callback_data.quantity),
                                         parse_mode=ParseMode.HTML)
@@ -295,6 +345,12 @@ async def on_item_target_selected(callback: CallbackQuery, callback_data: Invent
         return
     
     target: User = await repository.get_user(id=callback_data.item_id)
+    if (not target) or (not await RightsController.check_is_member(callback.message.chat.id, target.tg_id)):
+        await callback.answer()
+        denied_message = await bot.send_message(callback.message.chat.id, dict.target_left_chat, parse_mode=ParseMode.HTML)
+        await Utils.delete_old_message([denied_message], 10)
+        return
+
     item:InventoryItem = state_data["item"]
     use_status:str = await items_mg.use_item(user, item, target, quantity=callback_data.quantity,
                                              chat_id=callback.message.chat.id)
