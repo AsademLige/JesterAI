@@ -185,6 +185,9 @@ class LocalUserRepository(IUserRepository):
     async def get_item_by_id(self, item_id:int) -> Optional[BaseItem]:
         pass
 
+    async def get_all_items(self) -> List[BaseItem]:
+        return []
+
     async def get_random_item_by_tag(self, tag:DropTags) -> Optional[BaseItem]:
         pass
     

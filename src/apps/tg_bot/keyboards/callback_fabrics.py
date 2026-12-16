@@ -21,6 +21,13 @@ class AdminRaidCF(CallbackData, prefix="fab_admin_raid"):
     run_id: Optional[int] = None
     confirmed: bool = False
 
+class AdminSpawnCF(CallbackData, prefix="fab_admin_spawn"):
+    action: str
+    user_id: Optional[int] = None
+    item_id: Optional[int] = None
+    quantity: int = 1
+    page: int = 1
+
 class DiceGameCF(CallbackData, prefix="fab_dice_game"):
     action: str
     user_id: Optional[int] = None

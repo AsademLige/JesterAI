@@ -23,3 +23,6 @@ class Consts():
     # кэшу на сутки и не знают о записях друг друга, из-за чего энергия в /me
     # и в мини-играх разъезжалась. Включение — REPOSITORY_CACHE_ENABLED=1 в .env.
     REPOSITORY_CACHE_ENABLED = os.getenv("REPOSITORY_CACHE_ENABLED", "0") == "1"
+
+    # Готовые пачки на экране количества в спавнере предметов админ-панели.
+    ADMIN_SPAWN_QUANTITIES = [1, 2, 3, 5, 10, 25, 50, 100]

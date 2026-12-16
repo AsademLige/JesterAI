@@ -61,6 +61,11 @@ class IUserRepository(ABC):
         pass
 
     @abstractmethod
+    async def get_all_items(self) -> List[BaseItem]:
+        """Получить все предметы каталога по id"""
+        pass
+
+    @abstractmethod
     async def update_users_money_by_chat(self, chat_id: int, money:int) -> bool:
         f"""Обновление денежных средств всех участников чата на значение {money}"""
         pass

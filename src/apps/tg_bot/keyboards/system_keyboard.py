@@ -1,15 +1,21 @@
-from apps.tg_bot.keyboards.callback_fabrics import HelpCF, JobsCF, AdminSettingsCF, AdminRaidCF
+from apps.tg_bot.keyboards.callback_fabrics import HelpCF, JobsCF, AdminSettingsCF, AdminRaidCF, AdminSpawnCF
+from features.items.data.models.base_item_dto import BaseItem
+from features.user.data.dtos.user_dto import User
 from features.raid.data.models.raid_dto import RaidRun
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.types import InlineKeyboardMarkup
-from core.consts.dictionary import HELP_SECTIONS, Dictionary
+from core.consts.consts import Consts
+from core.consts.dictionary import HELP_SECTIONS, Dictionary, inventory_page_bounds
 from core.consts.config import Prefs
 from apscheduler.job import Job
 from typing import List, Optional
 
 prefs = Prefs()
 dict = Dictionary()
+
+###Сколько символов названия предмета помещается в кнопке спавнера
+SPAWN_ITEM_TITLE_LENGTH = 24
 
 ###Поля BotSettings, доступные для вкл/выкл в админ-панели
 ADMIN_TOGGLE_FIELDS:List[tuple] = [
@@ -94,6 +100,9 @@ class SystemKeyboard():
         builder.button(text="Рейд",
             callback_data=AdminSettingsCF(action="raid"))
 
+        builder.button(text="🎁 Спавнер предметов",
+            callback_data=AdminSettingsCF(action="spawn"))
+
         builder.button(text=dict.exit,
             callback_data=AdminSettingsCF(action="exit"))
         
@@ -159,4 +168,87 @@ class SystemKeyboard():
         
         builder.adjust(1)
         
+        return builder.as_markup()
+
+    def __spawn_item_label(self, index:int, item:BaseItem) -> str:
+        title:str = item.title or f"#{item.id}"
+        if (len(title) > SPAWN_ITEM_TITLE_LENGTH):
+            title = f"{title[:SPAWN_ITEM_TITLE_LENGTH - 1]}…"
+
+        return " ".join([part for part in [str(index), item.utf8_icon or "", title] if part])
+
+    def admin_spawn_user_list(self, users: List[User]) -> InlineKeyboardMarkup:
+        builder = InlineKeyboardBuilder()
+
+        for index, user in enumerate(users, start=1):
+            builder.button(text=f"{index} {user.tg_name or user.tg_id} · {user.length}см",
+                callback_data=AdminSpawnCF(action="user", user_id=user.id))
+
+        builder.button(text=dict.back,
+            callback_data=AdminSettingsCF(action="back"))
+
+        builder.button(text=dict.exit,
+            callback_data=AdminSettingsCF(action="exit"))
+
+        builder.adjust(1)
+
+        return builder.as_markup()
+
+    def admin_spawn_item_list(self, user: User, items: List[BaseItem],
+                              page:int = 1) -> InlineKeyboardMarkup:
+        builder = InlineKeyboardBuilder()
+        entries = list(enumerate(items, start=1))
+        pages = inventory_page_bounds(len(entries))
+        total_pages = len(pages)
+        page = max(1, min(page, total_pages))
+        start, count = pages[page - 1]
+        page_entries = entries[start:start + count]
+
+        for index, item in page_entries:
+            builder.button(text=self.__spawn_item_label(index, item),
+                callback_data=AdminSpawnCF(action="item", user_id=user.id,
+                                           item_id=item.id, page=page))
+
+        sizes:List[int] = [1] * len(page_entries)
+
+        if total_pages > 1:
+            builder.button(text="◀️",
+                callback_data=AdminSpawnCF(action="items", user_id=user.id, page=max(1, page - 1)))
+            builder.button(text=f"{page}/{total_pages}",
+                callback_data=AdminSpawnCF(action="items", user_id=user.id, page=page))
+            builder.button(text="▶️",
+                callback_data=AdminSpawnCF(action="items", user_id=user.id, page=min(total_pages, page + 1)))
+            sizes.append(3)
+
+        builder.button(text="👤 Сменить игрока",
+            callback_data=AdminSettingsCF(action="spawn"))
+
+        builder.button(text=dict.back,
+            callback_data=AdminSettingsCF(action="back"))
+
+        builder.button(text=dict.exit,
+            callback_data=AdminSettingsCF(action="exit"))
+
+        sizes.extend([1, 1, 1])
+        builder.adjust(*sizes)
+
+        return builder.as_markup()
+
+    def admin_spawn_quantity(self, user: User, item: BaseItem,
+                             page:int = 1) -> InlineKeyboardMarkup:
+        builder = InlineKeyboardBuilder()
+
+        for quantity in Consts.ADMIN_SPAWN_QUANTITIES:
+            builder.button(text=f"×{quantity}",
+                callback_data=AdminSpawnCF(action="give", user_id=user.id,
+                                           item_id=item.id, quantity=quantity, page=page))
+
+        builder.button(text="🎒 К списку предметов",
+            callback_data=AdminSpawnCF(action="items", user_id=user.id, page=page))
+
+        builder.button(text=dict.exit,
+            callback_data=AdminSettingsCF(action="exit"))
+
+        builder.adjust(4, 4, 1, 1)
+
         return builder.as_markup()
