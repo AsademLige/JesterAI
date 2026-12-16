@@ -1,5 +1,5 @@
 from features.user.data.repository.gino_user_repository import GinoUserRepository
-from apps.tg_bot.keyboards.callback_fabrics import AchievementCF, BestiaryCF, DiceGameCF, InventoryCF, LeaderboardCF, NotificationSettingsCF
+from apps.tg_bot.keyboards.callback_fabrics import AchievementCF, BestiaryCF, InventoryCF, LeaderboardCF, NotificationSettingsCF, PencilTimerCF
 from features.notifications.data.models.notification_dto import NotificationKind, NotificationSettings
 from features.items.data.models.inventory_item_dto import InventoryItem
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -169,6 +169,13 @@ class InteractiveKeyboard():
         
         builder.adjust(3, 2, 2)
         return builder.as_markup()
+
+    def pencil_timer_reset(self, user:User) -> InlineKeyboardMarkup:
+        """Единственная кнопка на сообщении «таймер активен»: сброс котлом."""
+        builder = InlineKeyboardBuilder()
+        builder.add(InlineKeyboardButton(text=dict.timer_reset_button,
+                callback_data=PencilTimerCF(action="reset", user_id=user.tg_id).pack()))
+        return builder.as_markup()
     
     def select_target(self, users:List[User], except_user:User, quantity:int = 1) -> InlineKeyboardMarkup:
         builder = InlineKeyboardBuilder()
@@ -187,27 +194,6 @@ class InteractiveKeyboard():
                                   user_id=except_user.tg_id))
 
         builder.adjust(2)
-        return builder.as_markup()
-    
-    def dice_choice(self) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
-
-        builder.add(InlineKeyboardButton(text=dict.dice_smaller,
-                callback_data=DiceGameCF(action="smaller").pack()))
-
-        builder.add(InlineKeyboardButton(text=dict.dice_equal,
-            callback_data=DiceGameCF(action="equal").pack()))
-
-        builder.add(InlineKeyboardButton(text=dict.dice_bigger,
-            callback_data=DiceGameCF(action="bigger").pack()))
-    
-        builder.add(InlineKeyboardButton(text=dict.rules,
-            callback_data=DiceGameCF(action="rules").pack()))
-
-        builder.add(InlineKeyboardButton(text=dict.exit,
-            callback_data=DiceGameCF(action="exit").pack()))
-        
-        builder.adjust(3, 2) 
         return builder.as_markup()
     
     def get_pagination_keyboard(self, current_page: int, total_pages: int, 

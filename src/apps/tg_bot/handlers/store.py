@@ -4,9 +4,10 @@ from apps.tg_bot.keyboards.interactive_keyboard import InteractiveKeyboard
 from apps.tg_bot.keyboards.store_keyboard import StoreKeyboard
 from aiogram.types import FSInputFile, Message, CallbackQuery
 from features.store.domain.store_manager import StoreManager
-from apps.tg_bot.keyboards.callback_fabrics import StoreCF
+from features.items.data.models.inventory_item_dto import InventoryItem
+from apps.tg_bot.keyboards.callback_fabrics import PurchasedItemCF, StoreCF
+from core.consts.dictionary import Dictionary, group_inventory_items
 from features.user.data.dtos.user_dto import User
-from core.consts.dictionary import Dictionary
 from aiogram.fsm.context import FSMContext
 from aiogram.filters import StateFilter
 from core.consts.config import Prefs
@@ -28,6 +29,10 @@ rt = Router()
 
 ###Сколько живёт экран магазина до прощального сообщения
 STORE_WINDOW_SECONDS:int = 60
+
+###Сообщение о покупке живёт дольше прочих: в нём есть кнопки, по которым игрок
+###должен успеть нажать (переход в инвентарь)
+PURCHASE_WINDOW_SECONDS:int = 15
 
 @rt.callback_query(StateFilter(None), F.data == "hub_store")
 async def store(callback_query: CallbackQuery, state: FSMContext):
@@ -93,17 +98,49 @@ async def buy_product(callback: CallbackQuery, callback_data: StoreCF, state: FS
     if (store_mr.customer.tg_id != callback.from_user.id):
         return
 
+    ###closeStore() внутри buy_product обнуляет customer — id покупателя берём заранее
+    buyer_tg_id:int = store_mr.customer.tg_id
     await callback.message.delete()
 
     result = await store_mr.buy_product(callback_data.quantity, chat_id=callback.message.chat.id)
 
     answer = await bot.send_message(callback.message.chat.id, result["msg"],
-                                        reply_markup= store_kb.buy_more(),
+                                        reply_markup= store_kb.buy_more(result.get("product_id"),
+                                                                        buyer_tg_id),
                                         parse_mode=ParseMode.HTML)
     store_mr.closeStore()
 
     if (answer):
-        await Utils.delete_old_message([answer], 5)
+        await Utils.delete_old_message([answer], PURCHASE_WINDOW_SECONDS)
+
+###Переход из сообщения о покупке на карточку купленного предмета
+@rt.callback_query(PurchasedItemCF.filter(F.action == "inv"))
+async def open_purchased_item(callback: CallbackQuery, callback_data: PurchasedItemCF, state: FSMContext):
+    if (callback_data.user_id != callback.from_user.id):
+        return
+
+    await callback.answer()
+
+    user: User = await user_repo.get_user(callback_data.user_id)
+    if (not user):
+        return
+
+    item:InventoryItem = next((p for p in group_inventory_items(user.inventory or [])
+                               if p.id == callback_data.item_id), None)
+    if (not item):
+        return
+
+    await state.update_data(user=user, item=item)
+
+    try:
+        await callback.message.delete()
+    except:
+        pass
+
+    answer = await bot.send_message(callback.message.chat.id, dict.inventory_item_info(item),
+                                    reply_markup=interactive_kb.item_keyboard(user, item, 1),
+                                    parse_mode=ParseMode.HTML)
+    await Utils.delete_old_message([answer], 60)
 
 @rt.callback_query(StoreCF.filter(F.action == "cancel"))
 async def cancel_choice_product(callback: CallbackQuery, callback_data: StoreCF, state: FSMContext):

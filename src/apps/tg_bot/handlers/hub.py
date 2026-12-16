@@ -95,8 +95,6 @@ async def raid_init(callback_query: CallbackQuery, state: SSLContext, bot_name:s
     manager = RaidManager()
     view = await manager.get_view(user) if user else None
 
-    ###Тост вместо открытия мини-аппа: заходить туда ради «рейда нет» бессмысленно,
-    ###поэтому говорим, когда босс вернётся
     if (view is None) or (view.run is None) or (not view.run.is_open):
         await callback_query.answer(
             dict.raid_inactive(int(manager.next_raid_in().total_seconds())), show_alert=True)
@@ -126,7 +124,7 @@ async def raid_init(callback_query: CallbackQuery, state: SSLContext, bot_name:s
 async def hall_of_fame(callback_query: CallbackQuery, state: SSLContext):
     await callback_query.message.delete()
 
-    text, kb = await build_leaderboard("length", "week")
+    text, kb = await build_leaderboard("length", "week", callback_query.message.chat.id)
 
     photo = FSInputFile(os.path.join(Consts.IMAGES_DIR, f"hall-of-fame.webp"))
     

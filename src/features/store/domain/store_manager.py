@@ -46,19 +46,23 @@ class StoreManager:
         if (self.customer.money < final_price):
             msg:str = self.dict.not_enough_money(self.customer)
             self.closeStore()
-            return {"msg": msg}
+            return {"msg": msg, "success": False, "product_id": None}
 
+        success:bool = False
         if (await self.store_repo.create_purchase_transaction(self.selected_product, self.customer, quantity) and
             await self.user_repo.user_item_transaction(self.customer, self.selected_product, quantity) and
             await self.user_repo.update(self.customer, money=self.customer.money - final_price)):
             msg = self.dict.product_buying_thanks(self.customer)
+            success = True
             await AchievementManager().notify(self.customer, Event.PURCHASE, {Metric.PURCHASE: 1},
                                               chat_id=chat_id)
         else:
             msg = "Мы где-то наебались, мы где-то обсчитались..."
-        
+
         return {
-            "msg" : msg
+            "msg" : msg,
+            "success" : success,
+            "product_id" : self.selected_product.id if success else None
         }
 
     async def sell_item(self) -> bool:

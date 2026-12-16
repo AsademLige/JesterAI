@@ -2,6 +2,7 @@ from features.game_engine.data.repository.bot_settings_repository import IBotSet
 from features.game_engine.data.models.bot_settings_orm import BotSettingsORM
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from core.utils.app_herald import AppHerald
+from core.consts.consts import Consts
 from typing import Any, Dict, List, Optional
 from cachetools import TTLCache
 from sqlalchemy import select
@@ -21,6 +22,9 @@ class GinoBotSettingsRepository(IBotSettingsRepository):
         return cls._instance
     
     def _add_to_cache(self, settings: BotSettings) -> None:
+        if not Consts.REPOSITORY_CACHE_ENABLED:
+            return
+
         self._cache[settings.chat_id] = settings
         self.logger.send_log("settings_repo", logging.INFO, f"cache update alias_{settings.alias}:chat_id_{settings.chat_id}")
 

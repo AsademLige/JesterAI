@@ -10,6 +10,7 @@ from features.bestiary.data.models.bestiary_dto import BestiaryKind
 from features.battles.battle_unit_entity import MonsterTags
 from core.services.data_base.db_model import db
 from core.utils.app_herald import AppHerald
+from core.consts.consts import Consts
 from cachetools import TTLCache
 from sqlalchemy import and_, func, or_, select
 from datetime import datetime
@@ -74,11 +75,7 @@ class GinoAchievementRepository(IAchievementRepository):
             return cached
 
         try:
-            # Один общий SELECT с несколькими count() схлопнулся бы в декарто произведение
-            # monsters на store_goods, поэтому разделы считаем отдельно.
             fish_tag = DropTags.fish.value
-            ###Рейдовые боссы не попадают в бестиарий, поэтому и в знаменателе
-            ###процента их быть не должно — иначе порог 100% недостижим
             monsters = await select([func.count(MonsterORM.id)]).select_from(MonsterORM).where(
                 visible_monsters()).gino.scalar()
             fish = await select([func.count(ItemORM.id)]).select_from(ItemORM).where(
@@ -91,7 +88,8 @@ class GinoAchievementRepository(IAchievementRepository):
                 BestiaryKind.fish: int(fish or 0),
                 BestiaryKind.item: int(items or 0),
             }
-            self._sizes_cache["sizes"] = sizes
+            if Consts.REPOSITORY_CACHE_ENABLED:
+                self._sizes_cache["sizes"] = sizes
             return sizes
         except Exception as error:
             self.logger.send_log("achievement_repo", logging.ERROR, f"catalog sizes error: {error}")

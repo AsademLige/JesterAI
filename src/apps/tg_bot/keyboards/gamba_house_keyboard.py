@@ -9,6 +9,7 @@ from typing import Optional
 
 prefs = Prefs()
 dict = Dictionary()
+TIMER_RESET_BUTTON_SUFFIX:str = " (-1 ⏱️)"
 
 class GambaHouseKeyboard():
     def __init__(self):
@@ -16,14 +17,18 @@ class GambaHouseKeyboard():
 
     def gamba_choice(self, user:User,
                      dice_cooldown:Optional[str] = None,
-                     arena_cooldown:Optional[str] = None) -> InlineKeyboardMarkup:
+                     arena_cooldown:Optional[str] = None,
+                     dice_reset_available:bool = False) -> InlineKeyboardMarkup:
         builder = InlineKeyboardBuilder()
 
         builder.add(InlineKeyboardButton(text="🎰 Треш-лото",
                 callback_data=TrashLotoCF(action="trash_loto_menu",
                                          user_id=user.tg_id).pack()))
         
-        dice_text:str = "🎲 Кубики" + (f" ({dice_cooldown})" if dice_cooldown else "")
+        if (dice_cooldown and dice_reset_available):
+            dice_text:str = f"🎲 Кубики{TIMER_RESET_BUTTON_SUFFIX}"
+        else:
+            dice_text:str = "🎲 Кубики" + (f" ({dice_cooldown})" if dice_cooldown else "")
         builder.add(InlineKeyboardButton(text=dice_text,
                 callback_data=DiceGameCF(action="dice_game",
                                          user_id=user.tg_id).pack()))
@@ -54,16 +59,12 @@ class GambaHouseKeyboard():
         builder.add(InlineKeyboardButton(text=dict.dice_bigger,
             callback_data=DiceGameCF(action="bigger",
                                      user_id=user.tg_id).pack()))
-    
-        builder.add(InlineKeyboardButton(text=dict.rules,
-            callback_data=DiceGameCF(action="rules",
-                                     user_id=user.tg_id).pack()))
 
         builder.add(InlineKeyboardButton(text=dict.exit,
             callback_data=DiceGameCF(action="exit",
                                      user_id=user.tg_id).pack()))
         
-        builder.adjust(3, 2) 
+        builder.adjust(3, 1) 
         return builder.as_markup()
 
     def trash_loto_menu(self, user:User) -> InlineKeyboardMarkup:

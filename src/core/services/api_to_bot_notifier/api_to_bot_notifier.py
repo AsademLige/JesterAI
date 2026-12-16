@@ -134,8 +134,6 @@ class ApiToBotNotifier:
         
         action = log_data.get("action")
 
-        ###Рейдовые события адресованы всем чатам сразу и не имеют user_tg_id,
-        ###поэтому разбираются до проверки получателя ниже
         if action == "raid_broadcast":
             await self._handle_raid_broadcast(log_data)
             return
@@ -159,6 +157,8 @@ class ApiToBotNotifier:
             await self._handle_battle_end_message(user, log_data)
         elif action == "notification":
             await self._handle_notification(user, log_data)
+        elif action == "cache_reset":
+            self.user_repo.clear_user_cache(user)
         else:
             logger.warning(f"Unknown action: {action}")
 

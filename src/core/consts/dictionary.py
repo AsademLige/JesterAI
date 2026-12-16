@@ -336,7 +336,6 @@ class Dictionary():
 
     __achievements_empty:str = "<i>Ни одного достижения. Полученные здесь не сгорают — заглядывай после охоты.</i>"
 
-    # Условие «сделать один раз» нельзя показать прогрессом — остаётся ждать самого случая.
     __achievement_instant:str = "?"
 
     __achievement_unlock:str = "<blockquote>🏅 {{user_link}}, {{header}}!</blockquote>\n{{achievements}}\nНаграда: {{reward}}"
@@ -346,6 +345,7 @@ class Dictionary():
     use_myself:str = "📤 На себя"
     select_target:str = "🎯 На цель"
     sell_item:str = "💰 Продать"
+    target_left_chat:str = "🚫 Цель вышла из этого чата: применить предмет можно только на его участника"
 
     pencil_timer_decresc_target:str = "⏰ {{user_link1}} использовал {{item_title}} на {{user_link2}} и сбросил его таймер на проверку {{pencil_gen}}"
     pencil_timer_decresc:str = "⏰ {{user_link1}} использовал {{item_title}} на себя и сбросил таймер на проверку {{pencil_gen}}"
@@ -353,23 +353,25 @@ class Dictionary():
     dice_game_timer_decresc_target:str = "⏰ {{user_link1}} использовал {{item_title}} на {{user_link2}} и сбросил его таймер на игру в кости"
     dice_game_timer_decresc:str = "⏰ {{user_link1}} использовал {{item_title}} на себя и сбросил таймер на игру в кости"
 
+    timer_reset_button:str = "Сбросить (-1 ⏱️)"
+
     item_steal_usage:str = "🐀 {{user_link1}} использовал {{item_title}} на {{user_link2}} и украл {{steal_item_title}}"
     item_steal_money:str = "🐀 {{user_link1}} использовал {{item_title}} на {{user_link2}} и украл {{money}}"
 
     length_decresc_target:str = "🔪 {{user_link1}} взял <code>{{item_title}}</code> и отрезал у {{user_link2}} {{length}} {{pencil_gen}}!"
     length_decresc:str = "🔪 {{user_link1}} взял {{item_title}} и отрезал у себя {{length}} {{pencil_gen}}, ненормальный..."
 
-    energy_add_target:str = "⚡️ {{user_link1}} взял <code>{{item_title}}</code> и восстановил у {{user_link2}} {{energy}} энергии!"
+    energy_add_target:str = "⚡️ {{user_link1}} взял {{item_title}} и восстановил у {{user_link2}} {{energy}} энергии!"
     energy_add:str = "⚡️ {{user_link1}} взял {{item_title}} и восстановил {{energy}} энергии"
 
     length_add_target:str = "💊 {{user_link1}} взял {{item_title}} и увеличил у {{user_link2}} {{pencil_accu}} на {{length}}!"
     length_add:str = "💊 {{user_link1}} взял {{item_title}} и увеличил {{pencil_accu}} на {{length}}!"
 
-    length_spoiled_target:str = "🤢 {{user_link1}} сунул {{user_link2}} <code>{{item_title}}</code>, но {{spoiled}} шт. оказались просрочены — {{pencil_accu}} изменился на {{length}}!"
-    length_spoiled:str = "🤢 {{user_link1}} принял {{item_title}}, но {{spoiled}} шт. оказались просрочены — {{pencil_accu}} изменился на {{length}}!"
+    length_spoiled_target:str = "🤢 {{spoiled_note}} — {{pencil_accu}} изменился на {{length}}!"
+    length_spoiled:str = "🤢 {{spoiled_note}} — {{pencil_accu}} изменился на {{length}}!"
 
-    energy_spoiled_target:str = "🤢 {{user_link1}} сунул {{user_link2}} <code>{{item_title}}</code>, но {{spoiled}} шт. оказались просрочены — энергия изменилась на {{energy}}!"
-    energy_spoiled:str = "🤢 {{user_link1}} принял {{item_title}}, но {{spoiled}} шт. оказались просрочены — энергия изменилась на {{energy}}!"
+    energy_spoiled_target:str = "🤢 {{spoiled_note}} — энергия изменилась на {{energy}}!"
+    energy_spoiled:str = "🤢 {{spoiled_note}} — энергия изменилась на {{energy}}!"
 
     private_messages_restriction:str = "🚧 такое тебе(🤡) тут делать ПОКА ЧТО запрещено 🚧"
 
@@ -662,6 +664,7 @@ class Dictionary():
     ]
 
     __leaderboard:str = "<blockquote>🍆 Длинный {{pencil}} - это про них!</blockquote>\n{{leaderboard}}"
+    __leaderboard_empty:str = "<blockquote>🍆 Длинный {{pencil}} - это про них!</blockquote>\nПока в этом чате некому похвастаться {{pencil_gen}}. Твой выход!"
 
     __leaderboard_monsters:str = "<blockquote>⚔️ Истребители чудовищ · {{period}}</blockquote>\n{{rows}}"
     __leaderboard_monsters_empty:str = "<blockquote>⚔️ Истребители чудовищ · {{period}}</blockquote>\nПока никто не завалил ни одного чудовища. Твой выход!"
@@ -1331,7 +1334,7 @@ class Dictionary():
         return winners
     
     def leaderboard(self, users:List[User]) -> str:
-        return tp.text_replacement(self.__leaderboard,{
+        return tp.text_replacement(self.__leaderboard if users else self.__leaderboard_empty,{
             "leaderboard" : self.__generate_leaderboard(users, use_link=False),
             **self.random_member(),
         })
@@ -1518,6 +1521,11 @@ class Dictionary():
     
     def length_wrapper(self, length:int, plus_visible:bool = True) -> str:
         return hcode(f'{"+" if (length > 0 and plus_visible) else ""}{length}см')
+
+    def spoiled_note(self, spoiled:int) -> str:
+        if spoiled == 1:
+            return "1 шт. оказалась просрочена"
+        return f"{spoiled} шт. оказались просрочены"
     
     def money_wrapper(self, money:int, plus_visible:bool = True) -> str:
         return hbold(f'{"+" if (money > 0 and plus_visible) else ""}{money}💰')

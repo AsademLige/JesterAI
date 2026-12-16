@@ -1,5 +1,6 @@
 from apps.tg_bot.keyboards.interactive_keyboard import InteractiveKeyboard
 from apps.tg_bot.keyboards.callback_fabrics import LeaderboardCF
+from domain.controllers.rights_controller import RightsController
 from features.battles.data.repository.gino_battle_repository import GinoBattleRepository
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.user.data.dtos.user_dto import User
@@ -10,7 +11,7 @@ from apps.tg_bot.commands import Commands as cn
 from features.gamba_house.data.repository.gino_winners_log_repository import GinoWinnersLogRepository
 from core.consts.dictionary import Dictionary
 from aiogram.fsm.context import FSMContext
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 from core.consts.config import Prefs
 from aiogram.enums import ParseMode
 from core.utils.utils import Utils
@@ -18,6 +19,7 @@ from aiogram.types import Message
 from datetime import datetime
 from aiogram import Router, F
 from aiogram import Bot
+import asyncio
 import random
 
 
@@ -41,40 +43,55 @@ def _leaderboard_period_label(period:str) -> str:
     return "за неделю" if period == "week" else "за всё время"
 
 
-async def _monsters_top(users:List[User], period:str) -> List[Tuple[User, int]]:
+async def _filter_chat_top(pairs:List[Tuple[User, Any]], chat_id:int) -> List[Tuple[User, Any]]:
+    """Строк в таблице не больше LEADERBOARD_TOP_LIMIT, поэтому кандидатов проверяем
+    волнами по столько же: ушедшие освобождают место следующим по рейтингу."""
+    top:List[Tuple[User, Any]] = []
+    for start in range(0, len(pairs), LEADERBOARD_TOP_LIMIT):
+        wave = pairs[start:start + LEADERBOARD_TOP_LIMIT]
+        present = await asyncio.gather(*[RightsController.check_is_member(chat_id, user.tg_id) for user, _ in wave])
+        top += [pair for pair, in_chat in zip(wave, present) if in_chat]
+        if len(top) >= LEADERBOARD_TOP_LIMIT:
+            return top[:LEADERBOARD_TOP_LIMIT]
+    return top
+
+
+async def _monsters_top(users:List[User], period:str, chat_id:int) -> List[Tuple[User, int]]:
     if period == "all":
         pairs = [(u, u.good_hunting_count) for u in users if u.good_hunting_count > 0]
     else:
         kills = await battle_repo.get_monster_kills_by_user(Utils.current_week_start_ts())
         pairs = [(u, kills[u.tg_id]) for u in users if kills.get(u.tg_id, 0) > 0]
     pairs.sort(key=lambda p: p[1], reverse=True)
-    return pairs[:LEADERBOARD_TOP_LIMIT]
+    return await _filter_chat_top(pairs, chat_id)
 
 
-async def _fish_top(users:List[User], period:str) -> List[Tuple[User, float]]:
+async def _fish_top(users:List[User], period:str, chat_id:int) -> List[Tuple[User, float]]:
     if period == "all":
         pairs = [(u, u.fish_caught_weight) for u in users if u.fish_caught_weight > 0]
     else:
         weights = await battle_repo.get_fishing_weight_by_user(Utils.current_week_start_ts())
         pairs = [(u, weights[u.tg_id]) for u in users if weights.get(u.tg_id, 0) > 0]
     pairs.sort(key=lambda p: p[1], reverse=True)
-    return pairs[:LEADERBOARD_TOP_LIMIT]
+    return await _filter_chat_top(pairs, chat_id)
 
 
-async def build_leaderboard(kind:str, period:str) -> Tuple[str, InlineKeyboardMarkup]:
-    users:List[User] = await user_repo.get_users()
+async def build_leaderboard(kind:str, period:str, chat_id:int) -> Tuple[str, InlineKeyboardMarkup]:
+    """Рейтинг считается по игрокам чата, в котором вызвана команда, и показывает
+    только тех, кто до сих пор в нём состоит."""
+    users:List[User] = await user_repo.get_users(chat_id)
 
     if kind == "monsters":
-        text = dict.leaderboard_monsters(await _monsters_top(users, period),
+        text = dict.leaderboard_monsters(await _monsters_top(users, period, chat_id),
                                          _leaderboard_period_label(period))
     elif kind == "fish":
-        text = dict.leaderboard_fish(await _fish_top(users, period),
+        text = dict.leaderboard_fish(await _fish_top(users, period, chat_id),
                                      _leaderboard_period_label(period))
     else:
         kind = "length"
-        sorted_users:List[User] = sorted(users, key=lambda u: u.length,
-                                         reverse=True)[:LEADERBOARD_TOP_LIMIT]
-        text = dict.leaderboard(sorted_users)
+        sorted_pairs = sorted([(u, u.length) for u in users], key=lambda p: p[1],
+                              reverse=True)
+        text = dict.leaderboard([u for u, _ in await _filter_chat_top(sorted_pairs, chat_id)])
 
     return text, interactive_kb.leaderboard_keyboard(kind, period)
 
@@ -82,7 +99,7 @@ async def build_leaderboard(kind:str, period:str) -> Tuple[str, InlineKeyboardMa
 @rt.message(StateFilter(None), Command(cn.leaderboard))
 async def leaderboard(message: Message, state: FSMContext):
     await message.delete()
-    text, kb = await build_leaderboard("length", "week")
+    text, kb = await build_leaderboard("length", "week", message.chat.id)
     await bot.send_message(message.chat.id, text, reply_markup=kb, parse_mode=ParseMode.HTML)
 
 
@@ -91,7 +108,7 @@ async def leaderboard_top_switch(callback: CallbackQuery, callback_data: Leaderb
     kind = callback_data.kind if callback_data.kind in LEADERBOARD_KINDS else "length"
     period = callback_data.period if callback_data.period in LEADERBOARD_PERIODS else "week"
 
-    text, kb = await build_leaderboard(kind, period)
+    text, kb = await build_leaderboard(kind, period, callback.message.chat.id)
     try:
         await callback.message.edit_caption(caption=text, reply_markup=kb, parse_mode=ParseMode.HTML)
     except TelegramBadRequest:

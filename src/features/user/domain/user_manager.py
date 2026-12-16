@@ -24,7 +24,8 @@ class UserManager:
     async def pencil_change(self, user:User, chat_id: Optional[int] = None):
         delta:timedelta = Utils.get_time_delta(user.last_length_check)
         if math.floor(delta.total_seconds() / 3600) < 0:
-            return {"error": self.dictionary.timer_message(user, Utils.timedelta_to_hhmm(delta))}
+            return {"error": self.dictionary.timer_message(user, Utils.timedelta_to_hhmm(delta)),
+                    "timer": True}
 
         length_change:int = random.choice([-4, -3, -2, - 1, 1, 2, 3, 4, 5, 6])
         length_from_behind:int = 0
@@ -35,8 +36,6 @@ class UserManager:
         checked_at = datetime.now()
         if (await self.repo.update(user, length=user.length + length_change + length_from_behind, 
                                    last_length_check=checked_at)):
-            ###Уведомление ставится тем же значением, что записано в кулдаун-поле:
-            ###диспетчер сверит их перед отправкой
             await NotificationManager().schedule_cooldown(user.tg_id, NotificationKind.PENCIL_READY, checked_at)
             await AchievementManager().notify(user, Event.PENCIL,
                                               {Metric.PENCIL_FAIL: 1} if length_change < 0 else None,
