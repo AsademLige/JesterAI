@@ -25,8 +25,14 @@ class RaidConfigORM(BaseModel):
 
     duration_hours = sa.Column(sa.Integer, server_default="24")
     cooldown_hours = sa.Column(sa.Integer, server_default="1")
+    # Горшок рейда: randint(min, max) монет умножается на число участников и
+    # делится по местам и вкладу, а не выдаётся каждому поровну.
     reward_money_min = sa.Column(sa.Integer, server_default="30")
     reward_money_max = sa.Column(sa.Integer, server_default="50")
+    # Сундуки за 1-2-3 места: id из store_goods, NULL — место без сундука.
+    reward_chest_1 = sa.Column(sa.Integer)
+    reward_chest_2 = sa.Column(sa.Integer)
+    reward_chest_3 = sa.Column(sa.Integer)
     updated_at = sa.Column(
         sa.DateTime(), server_default=sa.func.now(), onupdate=datetime.now
     )
