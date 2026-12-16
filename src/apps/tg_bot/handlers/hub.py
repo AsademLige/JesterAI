@@ -69,6 +69,11 @@ async def show_hub(message: Message, state: SSLContext):
 
 @rt.callback_query(StateFilter(None), F.data == "gamba_house")
 async def gamba_house_callback(callback: CallbackQuery, state: SSLContext):
+    try:
+        await callback.message.delete()
+    except:
+        pass
+
     await process_gamba_house(user_tg_id=callback.from_user.id, message=callback.message, state=state)
     await callback.answer()
 
