@@ -343,6 +343,7 @@ class Dictionary():
     select_target:str = "🎁 Кто получит твой подарок?"
 
     use_myself:str = "📤 На себя"
+    open_chest:str = "🔓 Открыть"
     select_target:str = "🎯 На цель"
     sell_item:str = "💰 Продать"
     target_left_chat:str = "🚫 Цель вышла из этого чата: применить предмет можно только на его участника"
