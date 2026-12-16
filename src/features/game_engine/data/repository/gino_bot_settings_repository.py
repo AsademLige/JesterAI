@@ -121,7 +121,7 @@ class GinoBotSettingsRepository(IBotSettingsRepository):
             query = BotSettingsORM.update.values(**args).where(BotSettingsORM.chat_id == chat_id)
             await query.gino.status()
 
-            del self._cache[chat_id]
+            self._cache.pop(chat_id, None)
 
             return True
         except Exception as error:

@@ -217,7 +217,7 @@ class GinoStoreRepository(IStoreRepository):
 
     async def create_purchase_transaction(self, item:StoreItem, user:User, quantity:int = 1) -> bool:
         try:
-            del self._cache[item.id]
+            self._cache.pop(item.id, None)
 
             purchase_db = UserPurchasedORM(
                 product_id = item.id,

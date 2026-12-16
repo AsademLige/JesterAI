@@ -95,10 +95,11 @@ async def buy_product(callback: CallbackQuery, callback_data: StoreCF, state: FS
     if (not 'store_mr' in state_data): return
     store_mr: StoreManager = state_data["store_mr"]
 
+    await callback.answer()
+
     if (store_mr.customer.tg_id != callback.from_user.id):
         return
 
-    ###closeStore() внутри buy_product обнуляет customer — id покупателя берём заранее
     buyer_tg_id:int = store_mr.customer.tg_id
     await callback.message.delete()
 
