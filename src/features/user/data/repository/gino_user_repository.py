@@ -691,6 +691,14 @@ class GinoUserRepository(IUserRepository):
             print(f"add to inventory error: {error}")
             return None
         
+    async def get_all_items(self) -> List[BaseItem]:
+        try:
+            items_db = await ItemORM.query.order_by(ItemORM.id).gino.all()
+            return [BaseItem.model_validate(item_db) for item_db in items_db]
+        except Exception as error:
+            self.logger.send_log("user_repo", logging.ERROR, f"get all items error: {error}")
+            return []
+
     async def get_random_item_by_tag(self, tag:DropTags) -> Optional[BaseItem]:
         try:
             item_db = await ItemORM.query.order_by(func.random()).\

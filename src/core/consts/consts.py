@@ -23,3 +23,7 @@ class Consts():
     # кэшу на сутки и не знают о записях друг друга, из-за чего энергия в /me
     # и в мини-играх разъезжалась. Включение — REPOSITORY_CACHE_ENABLED=1 в .env.
     REPOSITORY_CACHE_ENABLED = os.getenv("REPOSITORY_CACHE_ENABLED", "0") == "1"
+
+    # Выключает вскрытие сундуков: кнопка остаётся, но сундук с ключом не тратятся
+    # и награда не выдаётся. Пулы лута и горсть монет заданы в action предмета в базе.
+    CHESTS_ENABLED = os.getenv("CHESTS_ENABLED", "1") == "1"

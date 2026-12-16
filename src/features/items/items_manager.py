@@ -50,12 +50,20 @@ class ItemActions(Enum):
     energy = "energy"
     heal = "heal"
     loto = "loto"
+    chest = "chest"
 
 class ItemsManager():
     user_repo:IUserRepository
     customer:User
 
     LOTO_SYMBOLS = ["🍒", "🍎", "🍆", "🍋", "🍇", "🍑"]
+    # Вес тега при выборе лута сундука: чем реже предмет, тем меньше вес.
+    # Нормируется внутри тегов, перечисленных в конфигурации самого сундука.
+    CHEST_TAG_WEIGHTS = {"common": 70, "rare": 25, "epic": 5}
+    CHEST_FLAVOR = ["Замок щёлкает с третьего раза",
+                    "Крышка встаёт в пыль и грохот",
+                    "Нутро сундука выплёскивается наружу",
+                    "Дощечки расступаются без боя"]
     def __init__(self, user_repo:IUserRepository):
         self.user_repo = user_repo
         self.db = DataBase()
@@ -167,6 +175,9 @@ class ItemsManager():
 
         if (ItemActions.loto.name in effects):
             usage_result += await self.instant_loto(user, item, quantity)
+
+        if (ItemActions.chest.name in effects):
+            usage_result += await self.open_chest(user, item, quantity)
 
         if (ItemActions.mark_user.name in effects):
             from apps.tg_bot.handlers.interactive import marked_users
@@ -318,4 +329,78 @@ class ItemsManager():
 
         return (f"🎟 {user_link} скребет <code>{item.title}</code>:\n" + 
                 "\n".join(lines) + "\n")
+
+    async def open_chest(self, user: User, chest: InventoryItem, quantity: int = 1) -> str:
+        """Вскрытие сундука: сгорает пара «сундук + свой ключ», внутри горсть монет и лут.
+        Открывает столько сундуков, сколько хватает ключей, остальные остаются в инвентаре."""
+        if (not Consts.CHESTS_ENABLED):
+            return ""
+
+        config = chest.chest or {}
+        key_id = Utils.try_parse_int(config.get("key_item_id"))
+        if (key_id is None):
+            return ""
+
+        key:Optional[InventoryItem] = next((i for i in user.inventory or []
+                                           if i.id == key_id and i.instance_id is None), None)
+        opens:int = min(quantity, chest.quantity, key.quantity if key else 0)
+        user_link:str = self.dict.get_user_link(user.tg_name, user.tg_id)
+
+        if (opens <= 0):
+            needed = key or await self.user_repo.get_item_by_id(key_id)
+            if (not needed):
+                return ""
+            return self.dict.flavor_text(
+                f"🔒 {user_link} подёргивает <code>{chest.title}</code>: замок не поддаётся, "
+                f"нужен {needed.utf8_icon or ''} <code>{needed.title}</code>\n")
+
+        lines:List[str] = [f"🗝 {user_link} вскрывает <code>{chest.title}</code> ({opens} шт.):"]
+        total_money:int = 0
+
+        for _ in range(opens):
+            if (not await self.user_repo.user_item_transaction(user, key, -1) or
+                not await self.user_repo.user_item_transaction(user, chest, -1)):
+                break
+
+            loot:List[str] = []
+            for _ in range(Utils.try_parse_int(config.get("items")) or 0):
+                prize = await self.__chest_loot(user, config.get("tags"))
+                if (prize):
+                    loot.append(prize)
+            money:int = self.__chest_money(config)
+            total_money += money
+
+            found = ([self.dict.money_wrapper(money)] if money > 0 else []) + loot
+            lines.append(f"{random.choice(self.CHEST_FLAVOR)}: {', '.join(found) if found else 'пусто!'}")
+
+        if (total_money > 0):
+            await self.user_repo.update(user, money=user.money + total_money)
+
+        return self.dict.flavor_text("\n".join(lines) + "\n")
+
+    async def __chest_loot(self, user: User, tags:Optional[List[str]]) -> Optional[str]:
+        """Один предмет из пулов сундука: тег тянется по весам, предмет — случайно внутри тега."""
+        from features.battles.loot_manager import DropTags
+
+        candidates = [(DropTags.__members__[tag], self.CHEST_TAG_WEIGHTS[tag])
+                      for tag in tags or []
+                      if tag in DropTags.__members__ and tag in self.CHEST_TAG_WEIGHTS]
+        if (not candidates):
+            return None
+
+        tag = random.choices([c[0] for c in candidates], weights=[c[1] for c in candidates])[0]
+        prize = await self.user_repo.get_random_item_by_tag(tag)
+        if (not prize or not await self.user_repo.user_item_transaction(user, prize, 1)):
+            return None
+
+        return f"{prize.utf8_icon or ''} <code>{prize.title}</code>"
+
+    def __chest_money(self, config: dict) -> int:
+        """Горсть монет по диапазону [мин, макс] из конфигурации сундука."""
+        money = config.get("money")
+        money = money if isinstance(money, list) else []
+        low = Utils.try_parse_int(money[0]) if len(money) > 0 else None
+        high = Utils.try_parse_int(money[1]) if len(money) > 1 else low
+
+        return random.randint(low, high) if (low is not None and high is not None) else 0
             

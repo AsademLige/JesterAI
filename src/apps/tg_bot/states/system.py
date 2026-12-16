@@ -5,3 +5,5 @@ class AdminSettings(StatesGroup):
     chat_list = State()
     chat_edit = State()
     jobs = State()
+    spawn_users = State()
+    spawn_items = State()

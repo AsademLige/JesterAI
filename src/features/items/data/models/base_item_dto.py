@@ -69,6 +69,27 @@ class BaseItem(BaseModel):
     
     @computed_field
     @property
+    def chest(self) -> Optional[dict]:
+        """Конфигурация сундука из action: {"key_item_id", "money": [мин, макс],
+        "items": сколько предметов, "tags": пулы лута}. У обычного предмета — None."""
+        if not self.action:
+            return None
+
+        try:
+            action_json = json.loads(self.action)
+        except json.JSONDecodeError:
+            return None
+
+        if not isinstance(action_json, dict):
+            return None
+
+        effects = action_json.get("effects")
+        chest = effects.get("chest") if isinstance(effects, dict) else None
+
+        return chest if isinstance(chest, dict) else None
+
+    @computed_field
+    @property
     def can_target(self) -> bool:
         if not self.action:
             return False

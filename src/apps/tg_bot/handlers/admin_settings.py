@@ -3,18 +3,22 @@ from features.game_engine.data.models.bot_settings_dto import BotSettings
 from features.user.data.repository.gino_user_repository import GinoUserRepository
 from features.store.data.repository.gino_store_repository import GinoStoreRepository
 from apps.tg_bot.keyboards.system_keyboard import SystemKeyboard, ADMIN_TOGGLE_FIELDS
-from apps.tg_bot.keyboards.callback_fabrics import AdminSettingsCF, AdminRaidCF, JobsCF
+from apps.tg_bot.keyboards.callback_fabrics import AdminSettingsCF, AdminRaidCF, AdminSpawnCF, JobsCF
 from features.raid.domain.raid_manager import RaidManager
+from domain.controllers.rights_controller import RightsController
+from features.user.data.dtos.user_dto import User
+from features.items.data.models.base_item_dto import BaseItem
 from core.services.apscheduler.scheduler_main import Scheduler
 from apps.tg_bot.states.system import AdminSettings
 from aiogram.types import Message, CallbackQuery
 from aiogram.filters import Command, StateFilter
 from apps.tg_bot.commands import Commands as cn
 from core.consts.dictionary import Dictionary
+from core.consts.consts import Consts
 from aiogram.fsm.context import FSMContext
 from aiogram.enums import ParseMode
 from apscheduler.job import Job
-from typing import List
+from typing import List, Optional
 from html import escape
 import asyncio
 
@@ -32,7 +36,8 @@ ADMIN_MENU_TEXT:str = "<blockquote>🛠 Панель управления бот
                       "🗑 <b>Сброс кэша</b> - очистит кэши пользователей, настроек чатов и магазина\n"\
                       "💬 <b>Настройки чатов</b> - включение/выключение событий и фич по чатам\n"\
                       "📅 <b>События</b> - список запланированных задач и их вызов\n"\
-                      "<b>Рейд</b> - запуск, завершение и лечение босса"
+                      "<b>Рейд</b> - запуск, завершение и лечение босса\n"\
+                      "🎁 <b>Спавнер предметов</b> - выдать игроку этого чата любой предмет каталога"
 
 
 def chat_settings_text(settings: BotSettings) -> str:
@@ -44,6 +49,26 @@ def chat_settings_text(settings: BotSettings) -> str:
         text += f"{icon} {title}\n"
 
     return text
+
+
+def spawn_user_name(user: User) -> str:
+    return escape(user.tg_name or str(user.tg_id), quote=False)
+
+
+def spawn_items_text(target: User) -> str:
+    return ("<blockquote>🎁 Спавнер предметов</blockquote>\n"\
+            f"Игрок: <b>{spawn_user_name(target)}</b>\n\n"\
+            "<b>Какой предмет выдать?</b>")
+
+
+def spawn_quantity_text(target: User, item: BaseItem) -> str:
+    label:str = f"{item.utf8_icon or ''} {item.title or item.id}".strip()
+    title:str = escape(label, quote=False)
+
+    return ("<blockquote>🎁 Спавнер предметов</blockquote>\n"\
+            f"Игрок: <b>{spawn_user_name(target)}</b>\n"\
+            f"Предмет: <b>{title}</b>\n\n"\
+            "<b>Сколько штук выдать?</b>")
 
 
 async def is_authorized(callback: CallbackQuery) -> bool:
@@ -290,6 +315,100 @@ async def manage_raid(callback: CallbackQuery, callback_data: AdminRaidCF, state
         result = await manager.heal(run.id)
         notice = f"Босс восстановил {result.heal_amount:,} здоровья." if result else "Лечение не выполнено: состояние рейда изменилось или произошла ошибка."
     await render_raid_menu(callback, state, notice)
+
+
+###Спавнер предметов: список игроков текущего чата
+@rt.callback_query(AdminSettingsCF.filter(F.action == "spawn"))
+async def show_spawn_users(callback: CallbackQuery, state: FSMContext):
+    if (not await is_authorized(callback)): return
+
+    chat_id:int = callback.message.chat.id
+    users:List[User] = await user_repo.get_users(chat_id)
+    still_in_chat = await asyncio.gather(*[RightsController.check_is_member(chat_id, cand.tg_id) for cand in users])
+    users = [cand for cand, present in zip(users, still_in_chat) if present]
+
+    if (not users):
+        await callback.answer("❌ В этом чате нет игроков", show_alert=True)
+        return
+
+    await state.set_state(AdminSettings.spawn_users)
+    await callback.message.edit_text("<blockquote>🎁 Спавнер предметов</blockquote>\n"\
+                                     "<b>Кому выдать предмет?</b>",
+                                     reply_markup=system_kb.admin_spawn_user_list(users),
+                                     parse_mode=ParseMode.HTML)
+
+###Спавнер: игрок выбран, открываем каталог предметов
+@rt.callback_query(AdminSpawnCF.filter(F.action == "user"))
+async def choose_spawn_user(callback: CallbackQuery, callback_data: AdminSpawnCF, state: FSMContext):
+    if (not await is_authorized(callback)): return
+
+    target:Optional[User] = await user_repo.get_user(id=callback_data.user_id)
+    if (not target):
+        await callback.answer("❌ Игрок не найден", show_alert=True)
+        return
+
+    await answer_spawn(callback, await render_spawn_items(callback, state, target))
+
+async def render_spawn_items(callback: CallbackQuery, state: FSMContext,
+                             target: User, page:int = 1) -> bool:
+    items:List[BaseItem] = await user_repo.get_all_items()
+    if (not items):
+        return False
+
+    await state.set_state(AdminSettings.spawn_items)
+    await callback.message.edit_text(spawn_items_text(target),
+                                     reply_markup=system_kb.admin_spawn_item_list(target, items, page),
+                                     parse_mode=ParseMode.HTML)
+    return True
+
+###Каталог пуст: вместо обновления сообщения показываем алерт
+async def answer_spawn(callback: CallbackQuery, rendered:bool):
+    if (rendered):
+        await callback.answer()
+    else:
+        await callback.answer("❌ Каталог предметов пуст", show_alert=True)
+
+###Спавнер: листаем каталог, выбираем предмет и выдаём
+@rt.callback_query(AdminSpawnCF.filter())
+async def manage_spawn(callback: CallbackQuery, callback_data: AdminSpawnCF, state: FSMContext):
+    if (not await is_authorized(callback)): return
+
+    target:Optional[User] = await user_repo.get_user(id=callback_data.user_id)
+    if (not target):
+        await callback.answer("❌ Игрок не найден, выбери заново", show_alert=True)
+        return
+
+    if (callback_data.action == "items"):
+        await answer_spawn(callback, await render_spawn_items(callback, state, target, callback_data.page))
+        return
+
+    if (callback_data.action not in ("item", "give")):
+        await callback.answer("❌ Неизвестное действие", show_alert=True)
+        return
+
+    item:Optional[BaseItem] = await user_repo.get_item_by_id(callback_data.item_id)
+    if (not item):
+        await callback.answer("❌ Предмет не найден", show_alert=True)
+        await render_spawn_items(callback, state, target, callback_data.page)
+        return
+
+    if (callback_data.action == "item"):
+        await callback.answer()
+        await callback.message.edit_text(spawn_quantity_text(target, item),
+                                         reply_markup=system_kb.admin_spawn_quantity(target, item, callback_data.page),
+                                         parse_mode=ParseMode.HTML)
+    elif (callback_data.action == "give"):
+        if (callback_data.quantity not in Consts.ADMIN_SPAWN_QUANTITIES):
+            await callback.answer("❌ Неожиданное количество", show_alert=True)
+            return
+
+        if (not await user_repo.user_item_transaction(target, item, callback_data.quantity)):
+            await callback.answer("❌ Не удалось выдать предмет", show_alert=True)
+            return
+
+        await callback.answer(f"🟢 {target.tg_name or target.tg_id} получает "
+                              f"{callback_data.quantity} × {item.title}", show_alert=True)
+        await render_spawn_items(callback, state, target, callback_data.page)
 
 
 ###Возврат в главное меню
