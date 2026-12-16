@@ -145,14 +145,10 @@ async def dice_game(callback: CallbackQuery, callback_data: DiceGameCF, state: F
             answer = await bot.send_message(callback.message.chat.id, dict.timer_message(user, Utils.timedelta_to_hhmm(delta)),
                                             parse_mode=ParseMode.HTML)
             return await Utils.delete_old_message([answer], 10)
-        reset_note = tp.text_replacement(dict.dice_timer_reset_by_item, {
-            "user_link": dict.get_user_link(user.tg_name, user.tg_id),
-            "item_title": f"<code>{cauldron.title}</code>",
-            **dict.random_member()}, recursive_parse_args=True) + "\n"
 
     photo = FSInputFile(os.path.join(Consts.IMAGES_DIR, f"dices.webp"))
     await bot.send_photo(callback.message.chat.id, photo,
-                     caption=reset_note + dict.dice_game_start + "\n" + dict.dice_game_rules,
+                     caption=dict.dice_game_start + "\n" + dict.dice_game_rules,
                      reply_markup = gamba_house_kb.dice_choice(user),
                      parse_mode=ParseMode.HTML)
     await callback.message.delete()
