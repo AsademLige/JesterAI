@@ -1684,7 +1684,7 @@ class Dictionary():
 
     __raid_kill:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}} завершен!</b></blockquote>\n"\
                       "<b>Рейд закрыт:</b> добили сообща {{participants}}.\n"\
-                      "🎁 <b>По местам:</b> {{prizes}}\n"\
+                      "💎 <b>Награды:</b>\n {{prizes}}\n"\
                       "<code>Все участвовавшие суетологи могут депать награбленное!</code>"
 
     __raid_expire:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}} не пройден</b></blockquote>\n"\

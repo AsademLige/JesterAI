@@ -15,7 +15,7 @@ from features.user.data.repository.gino_user_repository import GinoUserRepositor
 from features.items.data.models.base_item_dto import BaseItem
 from features.battles.data.models.monster_dto import Monster
 from features.battles.battle_unit_entity import MonsterTags
-from features.battles.loot_manager import DropTags
+from features.battles.loot_manager import DropTags, LootManager
 from features.user.data.dtos.user_dto import User
 from core.providers.notification_provider import INotificationProvider
 from core.consts.dictionary import Dictionary
@@ -422,7 +422,7 @@ class RaidManager:
             if chest is not None:
                 return chest
 
-        return await self.users.get_random_item_by_tag(REWARD_ITEM_TAG)
+        return await LootManager.pick_item_by_tag(REWARD_ITEM_TAG)
 
     async def __chest_key(self, chest: Optional[BaseItem]) -> Optional[BaseItem]:
         """Ключ, прописанный в action самого сундука: без пары награда не вскрывается."""
@@ -441,7 +441,7 @@ class RaidManager:
                 parts.append(f"{medals[place]} {chest.utf8_icon or ''} {chest.title}")
 
         parts.append("остальным — монеты по вкладу и предмет")
-        return " · ".join(parts)
+        return " \n ".join(parts)
 
     async def __crown_leader(self, ranked: List[RaidReward]) -> None:
         """Ачивка «Рейд лидер» — одному, кто внёс больше всех урона за весь рейд.

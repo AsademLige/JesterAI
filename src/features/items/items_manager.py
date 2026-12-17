@@ -57,13 +57,10 @@ class ItemsManager():
     customer:User
 
     LOTO_SYMBOLS = ["🍒", "🍎", "🍆", "🍋", "🍇", "🍑"]
-    # Вес тега при выборе лута сундука: чем реже предмет, тем меньше вес.
-    # Нормируется внутри тегов, перечисленных в конфигурации самого сундука.
     CHEST_TAG_WEIGHTS = {"common": 70, "rare": 25, "epic": 5}
-    CHEST_FLAVOR = ["Замок щёлкает с третьего раза",
-                    "Крышка встаёт в пыль и грохот",
-                    "Нутро сундука выплёскивается наружу",
-                    "Дощечки расступаются без боя"]
+    CHEST_FLAVOR = ["Замок щёлкает с третьего раза...",
+                    "Откидываем крышку...",
+                    "Замок рассыпается после второго поворота ключа..."]
     def __init__(self, user_repo:IUserRepository):
         self.user_repo = user_repo
         self.db = DataBase()
@@ -292,7 +289,7 @@ class ItemsManager():
         if (not await self.user_repo.user_item_transaction(user, item, -quantity)):
             return ""
 
-        from features.battles.loot_manager import DropTags
+        from features.battles.loot_manager import DropTags, LootManager
 
         user_link:str = self.dict.get_user_link(user.tg_name, user.tg_id)
         total_money:int = 0
@@ -314,7 +311,7 @@ class ItemsManager():
 
             tag = random.choices([DropTags.common, DropTags.rare, DropTags.epic],
                                  weights=[70, 25, 5])[0]
-            prize = await self.user_repo.get_random_item_by_tag(tag)
+            prize = await LootManager.pick_item_by_tag(tag)
             if (prize):
                 await self.user_repo.user_item_transaction(user, prize, 1)
                 lines.append(f"{self.__loto_win_combo()} — выпадает {prize.utf8_icon or ''} <code>{prize.title}</code>!")
@@ -380,7 +377,7 @@ class ItemsManager():
 
     async def __chest_loot(self, user: User, tags:Optional[List[str]]) -> Optional[str]:
         """Один предмет из пулов сундука: тег тянется по весам, предмет — случайно внутри тега."""
-        from features.battles.loot_manager import DropTags
+        from features.battles.loot_manager import DropTags, LootManager
 
         candidates = [(DropTags.__members__[tag], self.CHEST_TAG_WEIGHTS[tag])
                       for tag in tags or []
@@ -389,7 +386,7 @@ class ItemsManager():
             return None
 
         tag = random.choices([c[0] for c in candidates], weights=[c[1] for c in candidates])[0]
-        prize = await self.user_repo.get_random_item_by_tag(tag)
+        prize = await LootManager.pick_item_by_tag(tag)
         if (not prize or not await self.user_repo.user_item_transaction(user, prize, 1)):
             return None
 
