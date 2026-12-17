@@ -63,7 +63,7 @@ class SchedulerTelegramProvider:
 
             elif event_type == "raid_kill":
                 messages = self.dict.raid_kill(data["monster_name"], data["utf8_icon"], data["participants"],
-                                               data["money_min"], data["money_max"], data["leaderboard"])
+                                               data["prizes"], data["leaderboard"])
                 for text in messages:
                     await self.bot.send_message(chat_id, text, parse_mode=ParseMode.HTML)
 

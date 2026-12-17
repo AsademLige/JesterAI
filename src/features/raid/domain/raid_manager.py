@@ -29,6 +29,47 @@ import random
 RAID_TAG = MonsterTags.RAID.value
 REWARD_ITEM_TAG = DropTags.common
 
+###Делёж горшка: половина разложена поровну на всех, чтобы участие вообще окупалось.
+###Из второй половины фиксируются доли за 1-2-3 места, остаток идёт пропорционально
+###внесённому урону — так лидер не съедает всё молча, а последних не оставляют с нулём.
+REWARD_BASE_SHARE = 0.5
+REWARD_PLACE_SHARES = (0.30, 0.20, 0.15)
+
+
+def rank_participants(participants: List[RaidReward]) -> List[RaidReward]:
+    """Места рейда: по урону, при равенстве — кто раньше начал долбить. Тот же
+    порядок, что и в ачивке лидера, поэтому награды не оспариваются."""
+    return sorted(participants, key=lambda entry: (-entry.damage, entry.first_damage_at))
+
+
+def reward_plan(participants: List[RaidReward], pot: int) -> Dict[int, int]:
+    """Сколько монет получит каждый по горшку. Сумма выдачи всегда равна горшку:
+    сдача от округления уходит лидерам."""
+    ranked = rank_participants([p for p in participants if p.damage > 0])
+    total_damage = sum(p.damage for p in ranked)
+    if not ranked or total_damage <= 0 or pot <= 0:
+        return {}
+
+    base_each = pot * REWARD_BASE_SHARE / len(ranked)
+    rest = pot * (1 - REWARD_BASE_SHARE)
+    place_bonus = [rest * share for share in REWARD_PLACE_SHARES[:len(ranked)]]
+    damage_pool = rest - sum(place_bonus)
+
+    money: Dict[int, int] = {}
+    for place, participant in enumerate(ranked):
+        bonus = place_bonus[place] if place < len(place_bonus) else 0
+        money[participant.user_tg_id] = int(
+            base_each + bonus + damage_pool * participant.damage / total_damage)
+
+    left = pot - sum(money.values())
+    for participant in ranked:
+        if left <= 0:
+            break
+        money[participant.user_tg_id] += 1
+        left -= 1
+
+    return money
+
 ###Расписание рейдов: пн, ср и пт в 14:00. Значения общие для cron-джобы
 ###планировщика и для подсказки «следующий рейд через …» — иначе текст
 ###разойдётся с реальным спавном
@@ -289,13 +330,17 @@ class RaidManager:
         payouts = await self.__settle(run, config)
         participants = await self.raids.get_participants(run.id)
         leaderboard = []
-        for participant in sorted(participants, key=lambda entry: -entry.damage):
+        for participant in rank_participants(participants):
             user = await self.users.get_user(tg_id=participant.user_tg_id)
-            leaderboard.append({
+            entry = {
                 "user_tg_id": participant.user_tg_id,
                 "user_name": user.tg_name if user and user.tg_name else f"Игрок {participant.user_tg_id}",
                 "damage": participant.damage,
-            })
+            }
+            payout = payouts.get(participant.user_tg_id)
+            if payout:
+                entry["payout"] = f"+{payout.money}💰 {payout.item_icon} {payout.item_title}".strip()
+            leaderboard.append(entry)
 
         ###Следующий рейд становится сложнее на шаг из конфига
         if config:
@@ -309,8 +354,7 @@ class RaidManager:
             "max_hp": run.max_hp,
             "participants": len(leaderboard),
             "leaderboard": leaderboard,
-            "money_min": config.reward_money_min if config else 0,
-            "money_max": config.reward_money_max if config else 0,
+            "prizes": await self.__prizes_line(config),
         })
         self.logger.send_log(
             "raid", logging.INFO, f"run {run.id} killed, {len(payouts)} rewards paid"
@@ -340,14 +384,27 @@ class RaidManager:
 
     async def __settle(self, run: RaidRun,
                        config: Optional[RaidConfig]) -> Dict[int, RaidPayout]:
-        """Заплатить всем, кто нанёс урон. Повторный вызов безопасен."""
+        """Раздать награды по местам и вкладу. Повторный вызов безопасен."""
         if config is None:
             config = await self.raids.get_config()
+        if config is None:
+            ###Без конфига неизвестны ни горшок, ни сундуки — рейд остаётся
+            ###невыплаченным, settle_pending дораздаст его после починки базы
+            self.logger.send_log("raid", logging.ERROR,
+                                 f"run {run.id}: settle skipped, raid_config is missing")
+            return {}
 
-        participants: List[RaidReward] = await self.raids.get_participants(run.id)
+        participants: List[RaidReward] = rank_participants(
+            [p for p in await self.raids.get_participants(run.id) if p.damage > 0])
+        ###Горшок растёт с числом участников: делёж по местам не должен превращать
+        ###большой рейд в бюджет маленького
+        pot = random.randint(config.reward_money_min, config.reward_money_max) * len(participants)
+        money = reward_plan(participants, pot)
+
         paid: Dict[int, RaidPayout] = {}
-        for participant in participants:
-            payout = await self.__pay(run.id, participant, config)
+        for place, participant in enumerate(participants):
+            payout = await self.__pay(run.id, participant, money.get(participant.user_tg_id, 0),
+                                      await self.__place_item(place, config))
             if payout:
                 paid[participant.user_tg_id] = payout
 
@@ -355,32 +412,57 @@ class RaidManager:
         await self.raids.mark_run_rewarded(run.id)
         return paid
 
-    async def __crown_leader(self, participants: List[RaidReward]) -> None:
+    async def __place_item(self, place: int, config: RaidConfig) -> Optional[BaseItem]:
+        """Приз за место: сундук из конфига для топ-3, случайный common-предмет
+        остальным — и призёру, если сундук в базе не проставлен."""
+        chests = (config.reward_chest_1, config.reward_chest_2, config.reward_chest_3)
+        chest_id = chests[place] if place < len(chests) else None
+        if chest_id:
+            chest = await self.users.get_item_by_id(chest_id)
+            if chest is not None:
+                return chest
+
+        return await self.users.get_random_item_by_tag(REWARD_ITEM_TAG)
+
+    async def __chest_key(self, chest: Optional[BaseItem]) -> Optional[BaseItem]:
+        """Ключ, прописанный в action самого сундука: без пары награда не вскрывается."""
+        key_id = (chest.chest or {}).get("key_item_id") if chest else None
+        return await self.users.get_item_by_id(key_id) if key_id else None
+
+    async def __prizes_line(self, config: Optional[RaidConfig]) -> str:
+        """Что дают по местам — строка в финальном анонсе рейда."""
+        medals = ("🥇", "🥈", "🥉")
+        chests = ((config.reward_chest_1, config.reward_chest_2, config.reward_chest_3)
+                  if config else ())
+        parts: List[str] = []
+        for place, chest_id in enumerate(chests):
+            chest = await self.users.get_item_by_id(chest_id) if chest_id else None
+            if chest:
+                parts.append(f"{medals[place]} {chest.utf8_icon or ''} {chest.title}")
+
+        parts.append("остальным — монеты по вкладу и предмет")
+        return " · ".join(parts)
+
+    async def __crown_leader(self, ranked: List[RaidReward]) -> None:
         """Ачивка «Рейд лидер» — одному, кто внёс больше всех урона за весь рейд.
 
-        Список отсортирован по первому удару, поэтому при равном уроне лидером
-        становится тот, кто раньше начал долбить: итог один на любом повторе
-        выплаты, и игроки не спорят, кому достался венок.
+        При равном уроне лидером становится тот, кто раньше начал долбить: итог один
+        на любом повторе выплаты, и игроки не спорят, кому достался венок.
         """
-        best: Optional[RaidReward] = None
-        for participant in participants:
-            if participant.damage > 0 and (best is None or participant.damage > best.damage):
-                best = participant
-        if best is None:
+        if not ranked:
             return
 
-        leader = await self.users.get_user(tg_id=best.user_tg_id)
+        leader = await self.users.get_user(tg_id=ranked[0].user_tg_id)
         if leader is None:
             return
         await AchievementManager().notify(leader, Event.RAID_END, {Metric.RAID_TOP_DAMAGE: 1})
 
-    async def __pay(self, run_id: int, participant: RaidReward,
-                    config: Optional[RaidConfig]) -> Optional[RaidPayout]:
-        if participant.is_paid or config is None:
+    async def __pay(self, run_id: int, participant: RaidReward, money: int,
+                    item: Optional[BaseItem]) -> Optional[RaidPayout]:
+        if participant.is_paid:
             return None
 
-        money = random.randint(config.reward_money_min, config.reward_money_max)
-        item: Optional[BaseItem] = await self.users.get_random_item_by_tag(REWARD_ITEM_TAG)
+        prizes = [prize for prize in (item, await self.__chest_key(item)) if prize]
 
         ###Строка награды занимается до выдачи, а не после: иначе два одновременных
         ###закрытия рейда заплатят одному игроку дважды
@@ -397,15 +479,16 @@ class RaidManager:
             )
             return None
 
-        if item:
-            await self.users.user_item_transaction(user, item)
-        await self.users.update(user, money=user.money + money)
+        for prize in prizes:
+            await self.users.user_item_transaction(user, prize)
+        if money > 0:
+            await self.users.update(user, money=user.money + money)
 
         payout = RaidPayout(
             money=money,
             item_id=item.id if item else None,
-            item_title=item.title if item else "",
-            item_icon=(item.utf8_icon or "") if item else "",
+            item_title=" + ".join(prize.title for prize in prizes),
+            item_icon="".join(prize.utf8_icon or "" for prize in prizes),
         )
         await self.__notify_reward(user, payout)
         return payout

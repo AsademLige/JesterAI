@@ -343,6 +343,7 @@ class Dictionary():
     select_target:str = "🎁 Кто получит твой подарок?"
 
     use_myself:str = "📤 На себя"
+    open_chest:str = "🔓 Открыть"
     select_target:str = "🎯 На цель"
     sell_item:str = "💰 Продать"
     target_left_chat:str = "🚫 Цель вышла из этого чата: применить предмет можно только на его участника"
@@ -1683,6 +1684,7 @@ class Dictionary():
 
     __raid_kill:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}} завершен!</b></blockquote>\n"\
                       "<b>Рейд закрыт:</b> добили сообща {{participants}}.\n"\
+                      "🎁 <b>По местам:</b> {{prizes}}\n"\
                       "<code>Все участвовавшие суетологи могут депать награбленное!</code>"
 
     __raid_expire:str = "<blockquote>{{utf8_icon}} <b>{{monster_name}} не пройден</b></blockquote>\n"\
@@ -1784,15 +1786,13 @@ class Dictionary():
             "time": self.hhmm(seconds_left),
         })
 
-    def raid_kill(self, monster_name:str, utf8_icon:str,
-                  participants:int, money_min:int, money_max:int,
-                  leaderboard:List[Dict]) -> List[str]:
+    def raid_kill(self, monster_name:str, utf8_icon:str, participants:int,
+                  prizes:str, leaderboard:List[Dict]) -> List[str]:
         text = tp.text_replacement(self.__raid_kill, {
             "monster_name": html.escape(monster_name),
             "utf8_icon": html.escape(utf8_icon or "👹"),
             "participants": self.__players(participants),
-            "money_min": money_min,
-            "money_max": money_max,
+            "prizes": html.escape(prizes),
         })
         heading = "<b>Участники:</b>"
         text += f"\n\n{heading}"
@@ -1804,6 +1804,8 @@ class Dictionary():
             name = self.get_user_link(html.escape(participant["user_name"]), participant["user_tg_id"])
             damage = self.__raid_hp(participant["damage"])
             line = f"{rank}. {name} — <b>{damage} HP</b>"
+            if (participant.get("payout")):
+                line += f" → {html.escape(participant['payout'])}"
             if len(f"{text}\n{line}".encode("utf-16-le")) // 2 > 4096:
                 messages.append(text)
                 text = heading

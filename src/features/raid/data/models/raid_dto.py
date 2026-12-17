@@ -31,8 +31,13 @@ class RaidConfig(BaseModel):
 
     duration_hours: int = 24
     cooldown_hours: int = 1
+    # Монет в горшке с каждого участника: итоговый горшок = randint(min, max) × участники.
     reward_money_min: int = 30
     reward_money_max: int = 50
+    # Сундуки за 1-2-3 места (id store_goods); ключ к сундуку берётся из его action.
+    reward_chest_1: Optional[int] = None
+    reward_chest_2: Optional[int] = None
+    reward_chest_3: Optional[int] = None
 
     def next_multiplier(self, killed: bool) -> float:
         """Множитель следующего рейда: убили — сложнее, не убили — легче."""
