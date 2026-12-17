@@ -14,6 +14,7 @@ from features.raid.domain.raid_manager import RaidManager
 from features.user.data.dtos.user_dto import User
 from core.consts.dictionary import Dictionary
 from core.utils.app_herald import AppHerald
+from core.utils.broadcast_scope import BroadcastScope
 from typing import Dict, List, Optional
 from datetime import datetime, timedelta
 import logging
@@ -59,6 +60,7 @@ class GlobalJobs():
                 indexed_users[user.chat_id].append(user)
 
         for chat_id in indexed_users:
+            if (not BroadcastScope.allows(chat_id)): continue
             try:
                 settings:BotSettings = await self.settings_repo.get_settings(chat_id, "")
                 if (not settings.events_enabled): continue
@@ -153,7 +155,7 @@ class GlobalJobs():
 
             await newspaper_repo.create_issue(number, text)
 
-            chat_settings: List[BotSettings] = await self.settings_repo.get_all()
+            chat_settings: List[BotSettings] = await BroadcastScope.chats(self.settings_repo)
             for settings in chat_settings:
                 if (not settings.events_enabled): continue
                 await notifier_func(settings.chat_id, "newspaper", {"text": text, "number": number})
@@ -176,7 +178,7 @@ class GlobalJobs():
         """
         Общий метод выдачи монеток всем игрокам
         """
-        chat_settings:List[BotSettings] = await self.settings_repo.get_all()
+        chat_settings:List[BotSettings] = await BroadcastScope.chats(self.settings_repo)
 
         for settings in chat_settings:
             try:
@@ -193,7 +195,7 @@ class GlobalJobs():
         Каждая группа получает своего победителя
         """
         users: List[User] = await self.user_repo.get_users(last_daily_draw_winner=False)
-        chat_settings:List[BotSettings] = await self.settings_repo.get_all()
+        chat_settings:List[BotSettings] = await BroadcastScope.chats(self.settings_repo)
                        
         for settings in chat_settings:
             try:
@@ -238,7 +240,7 @@ class GlobalJobs():
                 await self.store_repo.deactivate_discounts()
                 items_discounts:List[StoreItem] = await self.store_repo.create_random_discount(2)
 
-                chat_settings:List[BotSettings] = await self.settings_repo.get_all()
+                chat_settings:List[BotSettings] = await BroadcastScope.chats(self.settings_repo)
                
                 for settings in chat_settings:
                     if (not settings.events_enabled): continue

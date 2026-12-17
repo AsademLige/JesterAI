@@ -15,6 +15,8 @@ from aiogram.filters import Command, StateFilter
 from apps.tg_bot.commands import Commands as cn
 from core.consts.dictionary import Dictionary
 from core.consts.consts import Consts
+from core.consts.config import Prefs
+from core.utils.broadcast_scope import BroadcastScope
 from aiogram.fsm.context import FSMContext
 from aiogram.enums import ParseMode
 from apscheduler.job import Job
@@ -30,6 +32,7 @@ system_kb = SystemKeyboard()
 user_repo = GinoUserRepository()
 store_repo = GinoStoreRepository()
 settings_repo = GinoBotSettingsRepository()
+prefs = Prefs()
 rt = Router()
 
 ADMIN_MENU_TEXT:str = "<blockquote>🛠 Панель управления бота</blockquote>\n"\
@@ -38,6 +41,13 @@ ADMIN_MENU_TEXT:str = "<blockquote>🛠 Панель управления бот
                       "📅 <b>События</b> - список запланированных задач и их вызов\n"\
                       "<b>Рейд</b> - запуск, завершение и лечение босса\n"\
                       "🎁 <b>Спавнер предметов</b> - выдать игроку этого чата любой предмет каталога"
+
+
+def admin_menu_text() -> str:
+    """Главное меню с состоянием DEBUG из .env: включённый режим ограничивает
+    команды панели текущим чатом, поэтому переключатель виден прямо здесь."""
+    icon:str = "✅" if prefs.debug else "❌"
+    return f"{ADMIN_MENU_TEXT}\n🐞 <b>DEBUG</b> {icon}"
 
 
 def chat_settings_text(settings: BotSettings) -> str:
@@ -84,7 +94,7 @@ async def open_admin_panel(message: Message, state: FSMContext):
         return
 
     await state.set_state(AdminSettings.main)
-    await message.answer(ADMIN_MENU_TEXT,
+    await message.answer(admin_menu_text(),
                          reply_markup=system_kb.admin_main_menu(),
                          parse_mode=ParseMode.HTML)
 
@@ -98,6 +108,16 @@ async def reset_cache(callback: CallbackQuery):
     settings_repo.clear_cache()
 
     await callback.answer("🟢 Кэш очищен!", show_alert=True)
+
+###Состояние DEBUG из .env: переключается только файлом, панель его показывает
+@rt.callback_query(AdminSettingsCF.filter(F.action == "debug"))
+async def show_debug_state(callback: CallbackQuery):
+    if (not await is_authorized(callback)): return
+
+    mode = "включён: команды панели работают только в этом чате" if prefs.debug \
+        else "выключен: рассылки уходят во все чаты"
+    await callback.answer(f"🐞 DEBUG — {mode}.\nЗначение берётся из .env дев-стенда.",
+                          show_alert=True)
 
 ###Список чатов с настройками
 @rt.callback_query(AdminSettingsCF.filter(F.action == "chat_list"))
@@ -190,13 +210,15 @@ async def evaluate_job(callback: CallbackQuery, callback_data: JobsCF, state: FS
         job: Job = scheduler.core.get_job(state_data["job_id"])
 
         if job:
-            # Проверяем, является ли функция асинхронной
-            if asyncio.iscoroutinefunction(job.func):
-                # Запускаем асинхронную функцию с её оригинальными аргументами
-                await job.func(*job.args, **job.kwargs)
-            else:
-                # Запускаем обычную синхронную функцию
-                job.func(*job.args, **job.kwargs)
+            ###В DEBUG-режиме задача рассылает только в чат с панелью
+            with BroadcastScope.only(callback.message.chat.id):
+                # Проверяем, является ли функция асинхронной
+                if asyncio.iscoroutinefunction(job.func):
+                    # Запускаем асинхронную функцию с её оригинальными аргументами
+                    await job.func(*job.args, **job.kwargs)
+                else:
+                    # Запускаем обычную синхронную функцию
+                    job.func(*job.args, **job.kwargs)
 
             await callback.answer("🟢 Задача успешно выполнена напрямую!", show_alert=True)
         else:
@@ -295,6 +317,9 @@ async def manage_raid(callback: CallbackQuery, callback_data: AdminRaidCF, state
             "Порог урона и времени не проверяется. Объявление уйдёт в чаты."
         )
 
+    if prefs.debug:
+        text += "\n\n🐞 Режим отладки: объявление уйдёт только в этот чат."
+
     await callback.answer()
     if not callback_data.confirmed:
         markup = system_kb.admin_raid_confirm(action, callback_data.run_id)
@@ -302,18 +327,20 @@ async def manage_raid(callback: CallbackQuery, callback_data: AdminRaidCF, state
             await callback.message.edit_text(text, reply_markup=markup, parse_mode=ParseMode.HTML)
         return
 
-    if action == "spawn":
-        result = await manager.spawn()
-        notice = f"Рейд #{result.id} запущен." if result else "Не удалось запустить рейд. Проверьте настройки и наличие босса."
-    elif action == "victory":
-        result = await manager.kill(run.id)
-        notice = f"Рейд #{result.id} завершён победой." if result else "Рейд уже закрыт или завершение не удалось."
-    elif action == "finish":
-        result = await manager.expire(run, force=True)
-        notice = f"Рейд #{result.id} завершён без наград." if result else "Рейд уже закрыт или завершение не удалось."
-    else:
-        result = await manager.heal(run.id)
-        notice = f"Босс восстановил {result.heal_amount:,} здоровья." if result else "Лечение не выполнено: состояние рейда изменилось или произошла ошибка."
+    ###В DEBUG-режиме объявление рейда уходит только в чат с панелью
+    with BroadcastScope.only(callback.message.chat.id):
+        if action == "spawn":
+            result = await manager.spawn()
+            notice = f"Рейд #{result.id} запущен." if result else "Не удалось запустить рейд. Проверьте настройки и наличие босса."
+        elif action == "victory":
+            result = await manager.kill(run.id)
+            notice = f"Рейд #{result.id} завершён победой." if result else "Рейд уже закрыт или завершение не удалось."
+        elif action == "finish":
+            result = await manager.expire(run, force=True)
+            notice = f"Рейд #{result.id} завершён без наград." if result else "Рейд уже закрыт или завершение не удалось."
+        else:
+            result = await manager.heal(run.id)
+            notice = f"Босс восстановил {result.heal_amount:,} здоровья." if result else "Лечение не выполнено: состояние рейда изменилось или произошла ошибка."
     await render_raid_menu(callback, state, notice)
 
 
@@ -414,7 +441,7 @@ async def manage_spawn(callback: CallbackQuery, callback_data: AdminSpawnCF, sta
 ###Возврат в главное меню
 async def show_main_menu(callback: CallbackQuery, state: FSMContext):
     await state.set_state(AdminSettings.main)
-    await callback.message.edit_text(ADMIN_MENU_TEXT,
+    await callback.message.edit_text(admin_menu_text(),
                                      reply_markup=system_kb.admin_main_menu(),
                                      parse_mode=ParseMode.HTML)
 

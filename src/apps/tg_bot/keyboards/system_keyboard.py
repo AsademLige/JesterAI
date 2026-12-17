@@ -103,6 +103,9 @@ class SystemKeyboard():
         builder.button(text="🎁 Спавнер предметов",
             callback_data=AdminSettingsCF(action="spawn"))
 
+        builder.button(text=f"🐞 DEBUG: {'✅' if prefs.debug else '❌'}",
+            callback_data=AdminSettingsCF(action="debug"))
+
         builder.button(text=dict.exit,
             callback_data=AdminSettingsCF(action="exit"))
         

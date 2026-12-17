@@ -31,6 +31,7 @@ import apps.tg_bot.handlers.hunt as hunt
 import apps.tg_bot.handlers.user as user
 from apps.tg_bot.handlers import hub
 from core.consts.config import Prefs
+from core.utils.broadcast_scope import BroadcastScope
 from aiogram import Bot, Dispatcher
 from typing import Dict
 import logging
@@ -54,9 +55,10 @@ api_to_bot_notifier = ApiToBotNotifier()
 async def raid_broadcast(event:str, data:Dict):
     """Рейдовые события уходят во все чаты: босс один на всех,
     поэтому адресата в payload нет. Используется и планировщиком (спавн/истечение),
-    и API (лечение/убийство приходят через Redis)."""
-    for settings in await settings_repository.get_all():
-        if (not settings.events_enabled): continue
+    и API (лечение/убийство приходят через Redis). Команда из /admin под DEBUG
+    сужает список до своего чата — см. BroadcastScope."""
+    for settings in await BroadcastScope.chats(settings_repository):
+        if (not settings or not settings.events_enabled): continue
         await event_handler.handle_event(settings.chat_id, event, data)
 
 async def main():
