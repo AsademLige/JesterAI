@@ -115,13 +115,9 @@ async def user_information(message: Message,
         return
     
     user: User = await repository.get_user(message.from_user.id)
-    ###Восстановлением энергии занимается API, своего кэша у бота нет —
-    ###значение перечитывается, иначе профиль отстаёт от мини-игр
     await repository.refresh_energy(user)
     await state.update_data(user=user)
 
-    ###Срок восстановления энергии лежит в базе — читаем напрямую,
-    ###без запроса в API через Redis
     restore_at = await energy_timers.get_restore_at(user.tg_id)
 
     result = await user_mr.get_menu(user, message.chat.id, restore_at,
@@ -133,8 +129,6 @@ async def user_information(message: Message,
     
     await Utils.delete_old_message([answer], 60)
 
-###Настройки уведомлений: экран переживает /me-сообщение, поэтому отправляется
-###отдельным сообщением без автоудаления — иначе кнопки исчезнут под руками
 @rt.callback_query(NotificationSettingsCF.filter(F.action == "open"))
 async def on_notification_settings_open(callback: CallbackQuery, callback_data: NotificationSettingsCF, state: FSMContext):
     state_data = await state.get_data()
@@ -326,7 +320,7 @@ async def on_item_target_select(callback: CallbackQuery, callback_data: Inventor
         return
     
     chat_id:int = callback.message.chat.id
-    users: List[User] = await repository.get_users(chat_id)
+    users: List[User] = await repository.get_users()
     still_in_chat = await asyncio.gather(*[RightsController.check_is_member(chat_id, cand.tg_id) for cand in users])
     users = [cand for cand, present in zip(users, still_in_chat) if present]
 

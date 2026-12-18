@@ -76,8 +76,16 @@ class UserManager:
                                          time_to_dice,
                                          max_energy=settings.max_users_energy,
                                          time_to_energy_restore=time_to_energy_restore,
-                                         achievements=achievements)
+                                         achievements=achievements,
+                                         shield_note=await self.shield_note(user))
         }
+
+    async def shield_note(self, user:User) -> str:
+        """Строка про активный щит в профиле: предмет берём из каталога по сохранённому id."""
+        charges:int = user.shield_charges or 0
+        if (charges <= 0 or not user.shield_item_id):
+            return ""
+        return self.dictionary.shield_profile_note(await self.repo.get_item_by_id(user.shield_item_id), charges)
     
     async def is_admin(self, tg_id:int) -> bool:
         return await self.repo.is_admin(tg_id)

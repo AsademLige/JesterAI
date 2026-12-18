@@ -49,7 +49,7 @@ class GameEngine:
         users: List[User] = await self.user_repo.get_users()
         for user in users:
             try:
-                settings: Optional[BotSettings] = await self.settings_repo.get_settings(user.chat_id)
+                settings: Optional[BotSettings] = await self.settings_repo.get_settings_if_exists(user.chat_id)
                 energy = await self.user_repo.refresh_energy(user)
                 if settings and energy < settings.max_users_energy:
                     await self.timers.ensure(user.tg_id, self.__restore_seconds(settings))
@@ -66,7 +66,6 @@ class GameEngine:
                     last_seed = datetime.now()
                     await self.__seed_timers()
             except Exception as error:
-                ###Сбой одного тика не должен убивать восстановление навсегда
                 self.logger.error(f"energy loop error: {error}", exc_info=True)
             await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
@@ -77,8 +76,6 @@ class GameEngine:
             try:
                 await self.__restore_one(timer, now)
             except Exception as error:
-                ###Ошибка по одному пользователю не отменяет восстановление остальных;
-                ###строка таймера остаётся в базе и будет обработана следующим тиком
                 self.logger.error(f"restore failed for {timer.user_tg_id}: {error}", exc_info=True)
 
     async def __restore_one(self, timer, now: datetime):
@@ -87,20 +84,16 @@ class GameEngine:
             await self.timers.delete(timer.user_tg_id)
             return
 
-        settings: Optional[BotSettings] = await self.settings_repo.get_settings(user.chat_id)
+        settings: Optional[BotSettings] = await self.settings_repo.get_settings_if_exists(user.chat_id)
         if settings is None:
             return
 
         restore_seconds = self.__restore_seconds(settings)
-
-        ###Catch-up: за один тик возвращаем все интервалы, накопленные с restore_at
-        ###(простой процесса или спящий контейнер не должны терять восстановления)
         intervals = int((now - timer.restore_at).total_seconds() // restore_seconds) + 1
         intervals = max(1, intervals)
 
         new_energy = await self.user_repo.increment_energy(user, intervals, settings.max_users_energy)
         if new_energy is None:
-            ###Энергия уже на максимуме (предметы, достижения) — таймер больше не нужен
             await self.timers.delete(timer.user_tg_id)
             return
 
@@ -121,7 +114,7 @@ class GameEngine:
 
     async def create_energy_restore_timer(self, user: User):
         """Таймер ставится только если энергии не хватает и строки ещё нет."""
-        settings: Optional[BotSettings] = await self.settings_repo.get_settings(user.chat_id)
+        settings: Optional[BotSettings] = await self.settings_repo.get_settings_if_exists(user.chat_id)
         if settings is None:
             return
         if user.energy >= settings.max_users_energy:

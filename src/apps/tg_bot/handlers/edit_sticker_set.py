@@ -31,7 +31,7 @@ create_kb = CreateStickerSetKeyboard()
 @rt.message(StateFilter(None), Command(cn.edit_sticker_set))
 async def sticker_set_choice_handler(message: Message, state: FSMContext):
     if (not await user_repo.is_admin(message.from_user.id)):
-            await message.answer("Не по масти тебе такие команды мне давать... ")
+            await message.answer(dict.access_denied_mem)
             return
     
     await state.update_data(user_id = message.from_user.id)

@@ -26,7 +26,7 @@ rt = Router()
 async def create_sticker_set_short_name_handler(message: Message, state: FSMContext):
     # await bot.delete_sticker_set("zip_zap_media_by_ChamomileJesterBot")
     if (not await db.is_admin(message.from_user.id)):
-        await message.answer("Не по масти тебе такие команды мне давать... ")    
+        await message.answer(dict.access_denied_mem)    
         return
 
     await message.answer("✏️ Введи короткое название стикер-пака латиницей: ")

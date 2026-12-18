@@ -1,7 +1,7 @@
 from features.game_engine.data.repository.gino_bot_settings_repository import GinoBotSettingsRepository
 from features.game_engine.data.models.bot_settings_dto import BotSettings
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from typing import Any, Callable, Dict, Awaitable
+from typing import Any, Callable, Dict, Awaitable, Optional
 from aiogram.types import TelegramObject, Message
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
@@ -29,7 +29,12 @@ class CaptchaMiddleware(BaseMiddleware):
                 return await handler(event, data) 
             else: return
         
-        settings:BotSettings = await GinoBotSettingsRepository().get_settings(event.chat.id, event.chat.full_name)
+        settings:Optional[BotSettings] = await GinoBotSettingsRepository().get_settings_if_exists(event.chat.id)
+
+        ###Приватный чат без строчки настроек не должен заводить «чат» в базе:
+        ###без настроек капча не нужна
+        if (settings is None):
+            return await handler(event, data)
 
         delta:timedelta = Utils.get_time_delta(settings.last_captcha_time, 0)
 

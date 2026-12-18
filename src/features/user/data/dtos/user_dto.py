@@ -24,6 +24,10 @@ class User(BaseModel):
     last_raid_attack: Optional[datetime] = None
     last_length_check: Optional[datetime] = None
     last_dice_play: Optional[datetime] = None
+
+    shield_item_id: Optional[int] = None
+    ###Optional: в базе колонка NOT NULL DEFAULT 0, но бот не должен падать на NULL
+    shield_charges: Optional[int] = 0
     
     trash_loto_money_wins: int = 0
     trash_loto_spins: int = 0

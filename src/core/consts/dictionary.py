@@ -256,6 +256,8 @@ class Dictionary():
 
     tech_works:str = "🚧 Ведутся технические работы 🚧"
 
+    access_denied_mem:str = "🤡 А ты у нас самый смелый или хитрый? -5см 🤡"
+
     exit:str = "❌ Выход"
 
     back:str = "↩ Назад"
@@ -311,8 +313,9 @@ class Dictionary():
     __user_information:str = f'{hblockquote("🔍 {{user_link}} {{custom_title}} Имеет {{pencil_accu}} длинной {{length}}!")}\n'\
     '{{medal}} Место в топе: {{place_in_top}}\n'\
     '💰 Монет на руках: {{money}}\n'\
-    '⚡️ {{energy}} {{time_to_energy_restore}}\n\n'\
-    '{{user_stats}}\n\n'\
+    '⚡️ {{energy}} {{time_to_energy_restore}}\n'\
+    '{{shield_note}}'\
+    '\n{{user_stats}}\n\n'\
     '⏰ <i>До проверки {{pencil_gen}}: {{time_to_pencil}}</i>\n'\
     '⏰ <i>До игры в кости: {{time_to_dice}}</i>'
 
@@ -344,6 +347,7 @@ class Dictionary():
 
     use_myself:str = "📤 На себя"
     open_chest:str = "🔓 Открыть"
+    equip_shield:str = "🍳 Взять в руки"
     select_target:str = "🎯 На цель"
     sell_item:str = "💰 Продать"
     target_left_chat:str = "🚫 Цель вышла из этого чата: применить предмет можно только на его участника"
@@ -373,6 +377,19 @@ class Dictionary():
 
     energy_spoiled_target:str = "🤢 {{spoiled_note}} — энергия изменилась на {{energy}}!"
     energy_spoiled:str = "🤢 {{spoiled_note}} — энергия изменилась на {{energy}}!"
+
+    length_lucky_target:str = "🍀 {{user_link1}} провёл {{item_title}} по {{user_link2}} и попал мимо вреда: {{pencil_accu}} вырос на {{length}}!"
+    length_lucky:str = "🍀 {{user_link1}} провёл {{item_title}} по себе и вышло в плюс: {{pencil_accu}} вырос на {{length}}!"
+    energy_lucky_target:str = "🍀 {{item_title}} оказалась полезной: {{user_link2}} получил {{energy}} энергии!"
+    energy_lucky:str = "🍀 {{item_title}} оказалась полезной: {{user_link1}} восстановил {{energy}} энергии!"
+    energy_hurt_target:str = "🩸 {{user_link1}} влил {{item_title}} в {{user_link2}}: энергия просела на {{energy}}!"
+    energy_hurt:str = "🩸 {{user_link1}} сам принял {{item_title}}: энергия просела на {{energy}}!"
+
+    __shield_activated:str = "🍳 {{user_link}} надевает {{shield_title}}. Запас прочности: <b>{{charges}}</b>"
+    __shield_already_active:str = "🛡 {{user_link}} уже держит {{shield_title}} — второй щит в руки не возьмёшь!"
+    __shield_absorbed:str = "🛡 {{shield_title}} отражает удар {{victim_link}}. Зарядов осталось: <b>{{left}}</b>"
+    __shield_broken:str = "💥 {{shield_title}} выдерживает последний удар и ломается!"
+    __shield_profile_note:str = "🛡 <i>Под защитой {{shield_title}}, зарядов: <b>{{charges}}</b></i>\n"
 
     private_messages_restriction:str = "🚧 такое тебе(🤡) тут делать ПОКА ЧТО запрещено 🚧"
 
@@ -1046,7 +1063,7 @@ class Dictionary():
 
     def user_information(self, user:User, place_in_top:int, time_to_pencil:str = "Готов", 
                          time_to_dice:str = "Готов", max_energy:int = 5, time_to_energy_restore:str="",
-                         achievements:Optional[Tuple[int, int]] = None) -> str:
+                         achievements:Optional[Tuple[int, int]] = None, shield_note:str = "") -> str:
         return tp.text_replacement(self.__user_information,
                                    {**self.random_member(),
                                     "user_link" : self.get_user_link(user.tg_name, user.tg_id),
@@ -1059,7 +1076,8 @@ class Dictionary():
                                     "custom_title" : hcode(f'[{user.custom_title}]') if user.custom_title is not None else '',
                                     "length":self.length_wrapper(user.length, False),
                                     "time_to_pencil" : time_to_pencil,
-                                    "time_to_dice" : time_to_dice})
+                                    "time_to_dice" : time_to_dice,
+                                    "shield_note": shield_note})
     
     def generate_user_stats(self, user:User, achievements:Optional[Tuple[int, int]] = None) -> str:
         stats_str:str = ""
@@ -1117,6 +1135,42 @@ class Dictionary():
             **self.random_member(),
         }, recursive_parse_args = True)
     
+    def __shield_title(self, shield:Optional[BaseItem]) -> str:
+        """Подпись щита в сообщениях: иконка и название предмета из каталога."""
+        if (not shield):
+            return hcode("щит")
+        return f"{shield.utf8_icon or '🛡'} {hcode(shield.title)}"
+
+    def shield_activated(self, user:User, shield:BaseItem, charges:int) -> str:
+        return tp.text_replacement(self.__shield_activated, {
+            "user_link": self.get_user_link(user.tg_name, user.tg_id),
+            "shield_title": self.__shield_title(shield),
+            "charges": charges,
+        }, recursive_parse_args = True)
+
+    def shield_already_active(self, user:User, shield:Optional[BaseItem]) -> str:
+        return tp.text_replacement(self.__shield_already_active, {
+            "user_link": self.get_user_link(user.tg_name, user.tg_id),
+            "shield_title": self.__shield_title(shield),
+        }, recursive_parse_args = True)
+
+    def shield_absorbed(self, victim:User, shield:Optional[BaseItem], left:int) -> str:
+        """Итог защиты за одно применение предмета: щит держит удар или лопается."""
+        template:str = self.__shield_broken if (left <= 0) else self.__shield_absorbed
+        return tp.text_replacement(template, {
+            "victim_link": self.get_user_link(victim.tg_name, victim.tg_id),
+            "shield_title": self.__shield_title(shield),
+            "left": left,
+        }, recursive_parse_args = True)
+
+    def shield_profile_note(self, shield:Optional[BaseItem], charges:int) -> str:
+        if (not shield or charges <= 0):
+            return ""
+        return tp.text_replacement(self.__shield_profile_note, {
+            "shield_title": self.__shield_title(shield),
+            "charges": charges,
+        }, recursive_parse_args = True)
+
     def inventory_sell(self, sell_price:int) -> str:
         return tp.text_replacement(random.choice(self.__inventory_sell), {
             "money": self.money_wrapper(sell_price),

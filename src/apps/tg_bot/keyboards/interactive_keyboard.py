@@ -147,7 +147,8 @@ class InteractiveKeyboard():
                                                         user_id=user.tg_id))
 
         if (item.usable):
-            builder.button(text=dict.open_chest if item.chest else dict.use_myself,
+            label:str = dict.open_chest if item.chest else (dict.equip_shield if item.shield else dict.use_myself)
+            builder.button(text=label,
             callback_data=InventoryCF(action="use_myself",
                                     quantity=quantity,
                                     user_id=user.tg_id))

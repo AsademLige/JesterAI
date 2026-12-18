@@ -90,6 +90,27 @@ class BaseItem(BaseModel):
 
     @computed_field
     @property
+    def shield(self) -> Optional[dict]:
+        """Конфигурация щита из action: {"charges": сколько ударов держит}.
+        У обычного предмета — None."""
+        if not self.action:
+            return None
+
+        try:
+            action_json = json.loads(self.action)
+        except json.JSONDecodeError:
+            return None
+
+        if not isinstance(action_json, dict):
+            return None
+
+        effects = action_json.get("effects")
+        shield = effects.get("shield") if isinstance(effects, dict) else None
+
+        return shield if isinstance(shield, dict) else None
+
+    @computed_field
+    @property
     def can_target(self) -> bool:
         if not self.action:
             return False
@@ -97,7 +118,6 @@ class BaseItem(BaseModel):
         try:
             action_json = json.loads(self.action)
             if isinstance(action_json, dict):
-                ###Поля может не быть в старых предметах — цель разрешена по умолчанию
                 return bool(action_json.get("can_target", True))
         except json.JSONDecodeError:
             pass

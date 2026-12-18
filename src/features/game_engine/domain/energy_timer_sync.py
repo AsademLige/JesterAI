@@ -13,7 +13,7 @@ async def sync_energy_timer(user: User, new_energy: Optional[int] = None) -> Non
     (ensure не сбрасывает текущий прогресс), на максимуме — таймер не нужен.
     """
     energy = user.energy if new_energy is None else new_energy
-    settings: BotSettings = await GinoBotSettingsRepository().get_settings(user.chat_id)
+    settings: Optional[BotSettings] = await GinoBotSettingsRepository().get_settings_if_exists(user.chat_id)
     timers = GinoEnergyTimerRepository()
 
     if settings is None:

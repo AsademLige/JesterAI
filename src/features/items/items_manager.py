@@ -2,6 +2,7 @@ from features.achievement.domain.achievement_manager import AchievementManager
 from features.achievement.data.models.achievement_dto import Event, Metric
 from features.user.data.repository.user_repository import IUserRepository
 from features.items.data.models.inventory_item_dto import InventoryItem
+from features.items.data.models.base_item_dto import BaseItem
 from features.notifications.domain.notification_manager import NotificationManager
 from features.notifications.data.models.notification_dto import NotificationKind
 from features.game_engine.domain.energy_timer_sync import sync_energy_timer
@@ -51,6 +52,7 @@ class ItemActions(Enum):
     heal = "heal"
     loto = "loto"
     chest = "chest"
+    shield = "shield"
 
 class ItemsManager():
     user_repo:IUserRepository
@@ -76,57 +78,85 @@ class ItemsManager():
         target_link:str = self.dict.get_user_link(target.tg_name, target.tg_id) if target else ""
         usage_result:str = ""
         harmful_hit:bool = False
+        victim:User = target if target else user
+        shield_start:int = victim.shield_charges or 0
+
+        if (ItemActions.shield.name in effects):
+            usage_result += await self.activate_shield(user, item)
 
         if (ItemActions.subtract_length.name in effects):
-                length:int = Utils.try_parse_int(effects[ItemActions.subtract_length.name]) * quantity
-                harmful_hit = await self.length_change_effect(user, target if target else user, item, length, quantity)
-                args = {"user_link1":user_link,
-                        "user_link2":target_link,
-                        "item_title":f"<code>{item.title}</code>",
-                        "length": self.dict.length_wrapper(length),
-                        **self.dict.random_member()}
-                message = self.dict.length_decresc_target if target else self.dict.length_decresc
-                usage_result += f"{tp.text_replacement(message, args, recursive_parse_args=True)}\n"
+                per_unit:int = Utils.try_parse_int(effects[ItemActions.subtract_length.name])
+                lucky:int = self.__roll_inverted(quantity)
+                hurt:int = quantity - lucky - await self.shield_absorb(victim, quantity - lucky)
+                if (hurt > 0 or lucky > 0):
+                    args = {"user_link1":user_link,
+                            "user_link2":target_link,
+                            "item_title":f"<code>{item.title}</code>",
+                            **self.dict.random_member()}
+                    if (await self.length_change_effect(user, victim, item, per_unit * (hurt - lucky), hurt + lucky)):
+                        if (hurt > 0):
+                            harmful_hit = True
+                            message = self.dict.length_decresc_target if target else self.dict.length_decresc
+                            usage_result += f"{tp.text_replacement(message, {**args, 'length': self.dict.length_wrapper(per_unit * hurt)}, recursive_parse_args=True)}\n"
+                        if (lucky > 0):
+                            message = self.dict.length_lucky_target if target else self.dict.length_lucky
+                            usage_result += f"{tp.text_replacement(message, {**args, 'length': self.dict.length_wrapper(-per_unit * lucky)}, recursive_parse_args=True)}\n"
 
         if (ItemActions.energy.name in effects):
-            energy_per_unit:int = Utils.try_parse_int(effects[ItemActions.energy.name])
-            spoiled:int = self.__roll_spoiled(quantity)
-            good:int = quantity - spoiled
-            gain:int = energy_per_unit * good
-            loss:int = energy_per_unit * spoiled
+            per_unit:int = Utils.try_parse_int(effects[ItemActions.energy.name])
+            spoiled:int = self.__roll_spoiled(quantity) if per_unit > 0 else 0
+            lucky:int = self.__roll_inverted(quantity) if per_unit < 0 else 0
+            plus:int = (quantity - spoiled) if per_unit > 0 else lucky
+            minus:int = spoiled if per_unit > 0 else (quantity - lucky)
+            minus -= await self.shield_absorb(victim, minus)
+            step:int = abs(per_unit)
+            gain:int = step * plus
+            loss:int = step * minus
             energy:int = gain - loss
-            await self.energy_change_effect(user, target if target else user, item, energy, quantity)
-            base_args = {"user_link1":user_link,
-                         "user_link2":target_link,
-                         "item_title":f"<code>{item.title}</code>",
-                         **self.dict.random_member()}
-            if good > 0:
-                message = self.dict.energy_add_target if target else self.dict.energy_add
-                usage_result += f"{tp.text_replacement(message, {**base_args, 'energy': gain}, recursive_parse_args=True)}\n"
-            if spoiled > 0:
-                harmful_hit = harmful_hit or energy < 0
-                message = self.dict.energy_spoiled_target if target else self.dict.energy_spoiled
-                usage_result += f"{tp.text_replacement(message, {**base_args, 'spoiled_note': self.dict.spoiled_note(spoiled), 'energy': -loss}, recursive_parse_args=True)}\n"
+            if (plus > 0 or minus > 0):
+                base_args = {"user_link1":user_link,
+                             "user_link2":target_link,
+                             "item_title":f"<code>{item.title}</code>",
+                             **self.dict.random_member()}
+                add_line = self.dict.energy_lucky_target if target else self.dict.energy_lucky
+                loss_line = self.dict.energy_hurt_target if target else self.dict.energy_hurt
+                if (per_unit > 0):
+                    add_line = self.dict.energy_add_target if target else self.dict.energy_add
+                    loss_line = self.dict.energy_spoiled_target if target else self.dict.energy_spoiled
+                if (await self.energy_change_effect(user, victim, item, energy, plus + minus)):
+                    if (plus > 0):
+                        usage_result += f"{tp.text_replacement(add_line, {**base_args, 'energy': gain}, recursive_parse_args=True)}\n"
+                    if (minus > 0):
+                        harmful_hit = harmful_hit or energy < 0
+                        usage_result += f"{tp.text_replacement(loss_line, {**base_args, 'spoiled_note': self.dict.spoiled_note(minus), 'energy': -loss}, recursive_parse_args=True)}\n"
             
         if (ItemActions.add_length.name in effects):
-            length_per_unit:int = Utils.try_parse_int(effects[ItemActions.add_length.name])
-            spoiled:int = self.__roll_spoiled(quantity)
-            good:int = quantity - spoiled
-            gain:int = length_per_unit * good
-            loss:int = length_per_unit * spoiled
+            per_unit:int = Utils.try_parse_int(effects[ItemActions.add_length.name])
+            spoiled:int = self.__roll_spoiled(quantity) if per_unit > 0 else 0
+            lucky:int = self.__roll_inverted(quantity) if per_unit < 0 else 0
+            plus:int = (quantity - spoiled) if per_unit > 0 else lucky
+            minus:int = spoiled if per_unit > 0 else (quantity - lucky)
+            minus -= await self.shield_absorb(victim, minus)
+            step:int = abs(per_unit)
+            gain:int = step * plus
+            loss:int = step * minus
             length:int = gain - loss
-            await self.length_change_effect(user, target if target else user, item, length, quantity)
-            base_args = {"user_link1":user_link,
-                         "user_link2":target_link,
-                         "item_title":f"<code>{item.title}</code>",
-                         **self.dict.random_member()}
-            if good > 0:
-                message = self.dict.length_add_target if target else self.dict.length_add
-                usage_result += f"{tp.text_replacement(message, {**base_args, 'length': self.dict.length_wrapper(gain)}, recursive_parse_args=True)}\n"
-            if spoiled > 0:
-                harmful_hit = harmful_hit or length < 0
-                message = self.dict.length_spoiled_target if target else self.dict.length_spoiled
-                usage_result += f"{tp.text_replacement(message, {**base_args, 'spoiled_note': self.dict.spoiled_note(spoiled), 'length': self.dict.length_wrapper(-loss)}, recursive_parse_args=True)}\n"
+            if (plus > 0 or minus > 0):
+                base_args = {"user_link1":user_link,
+                             "user_link2":target_link,
+                             "item_title":f"<code>{item.title}</code>",
+                             **self.dict.random_member()}
+                add_line = self.dict.length_lucky_target if target else self.dict.length_lucky
+                loss_line = self.dict.length_decresc_target if target else self.dict.length_decresc
+                if (per_unit > 0):
+                    add_line = self.dict.length_add_target if target else self.dict.length_add
+                    loss_line = self.dict.length_spoiled_target if target else self.dict.length_spoiled
+                if (await self.length_change_effect(user, victim, item, length, plus + minus)):
+                    if (plus > 0):
+                        usage_result += f"{tp.text_replacement(add_line, {**base_args, 'length': self.dict.length_wrapper(gain)}, recursive_parse_args=True)}\n"
+                    if (minus > 0):
+                        harmful_hit = harmful_hit or length < 0
+                        usage_result += f"{tp.text_replacement(loss_line, {**base_args, 'spoiled_note': self.dict.spoiled_note(minus), 'length': self.dict.length_wrapper(-loss)}, recursive_parse_args=True)}\n"
 
         if (ItemActions.pencil_timer_decresc.name in effects and
             await self.reset_pencil_timer(user, target if target else user, item)):
@@ -145,7 +175,7 @@ class ItemsManager():
             message = self.dict.dice_game_timer_decresc_target if target else self.dict.dice_game_timer_decresc
             usage_result += f"{tp.text_replacement(message,args, recursive_parse_args=True)}\n"
 
-        if (ItemActions.steal_item.name in effects):
+        if (ItemActions.steal_item.name in effects and not await self.shield_absorb(victim, 1)):
             steal_item = await self.steal_item(user, target, item)
             harmful_hit = harmful_hit or bool(steal_item)
             if (steal_item):
@@ -157,7 +187,7 @@ class ItemsManager():
             else:
                 usage_result += f"🐀 Попытка кражи не удалась, {target_link} оказался нищуком!\n"
 
-        if (ItemActions.steal_money.name in effects):
+        if (ItemActions.steal_money.name in effects and not await self.shield_absorb(victim, 1)):
             steal_count = Utils.try_parse_int(effects[ItemActions.steal_money.name]) * quantity
             stolen:bool = await self.steal_money(user, target, item, steal_count)
             harmful_hit = harmful_hit or stolen
@@ -176,12 +206,15 @@ class ItemsManager():
         if (ItemActions.chest.name in effects):
             usage_result += await self.open_chest(user, item, quantity)
 
-        if (ItemActions.mark_user.name in effects):
+        if (ItemActions.mark_user.name in effects and not await self.shield_absorb(victim, 1)):
             from apps.tg_bot.handlers.interactive import marked_users
             marked_users[target.tg_id if target else user.tg_id] = (datetime.now(), datetime.now())
             await self.user_repo.user_item_transaction(user, item, -1)
             harmful_hit = True
             usage_result += f"🦠 {user_link} вешает метку на {target_link if target_link else user_link}"
+
+        if ((victim.shield_charges or 0) < shield_start):
+            usage_result += f"{self.dict.shield_absorbed(victim, await self.shield_item(victim), victim.shield_charges or 0)}\n"
         
         await AchievementManager().notify(user, Event.ITEM_USED,
                                           {Metric.HARMFUL_ITEM_ON_TARGET: 1}
@@ -200,6 +233,46 @@ class ItemsManager():
         
         return description
 
+
+    async def activate_shield(self, user: User, item: InventoryItem) -> str:
+        """Щит берут на себя и только один за раз: при активном щите предмет остаётся в рюкзаке.
+        Запас зарядов задан в action предмета (effects.shield.charges)."""
+        if (not Consts.SHIELDS_ENABLED):
+            return ""
+
+        charges:int = Utils.try_parse_int((item.shield or {}).get("charges"))
+        if (not charges or charges <= 0):
+            return ""
+
+        if ((user.shield_charges or 0) > 0):
+            return f"{self.dict.shield_already_active(user, await self.shield_item(user))}\n"
+
+        if (not await self.user_repo.user_item_transaction(user, item, -1)):
+            return ""
+
+        await self.user_repo.update(user, shield_item_id=item.id, shield_charges=charges)
+        return f"{self.dict.shield_activated(user, item, charges)}\n"
+
+    async def shield_absorb(self, victim: User, units:int) -> int:
+        """Сколько единиц вреда гасит щит жертвы. Спасённые единицы не применяются
+        и не списываются из пачки; shield_item_id остаётся и после поломки — по нему
+        подписывают сообщение о последнем ударе."""
+        charges:int = victim.shield_charges or 0
+        if (not Consts.SHIELDS_ENABLED or units <= 0 or charges <= 0):
+            return 0
+
+        left:int = charges - min(charges, units)
+        if (not await self.user_repo.update(victim, shield_charges=left)):
+            return 0
+
+        return charges - left
+
+    async def shield_item(self, victim: User) -> Optional[BaseItem]:
+        """Предмет активного щита из каталога: нужен для иконки и названия в сообщениях."""
+        if (not victim.shield_item_id):
+            return None
+        return await self.user_repo.get_item_by_id(victim.shield_item_id)
+
     
     def __roll_spoiled(self, quantity:int) -> int:
         """Независимый бросок просрочки на каждую штуку пачки."""
@@ -207,6 +280,14 @@ class ItemsManager():
             return 0
         return sum(1 for _ in range(quantity)
                    if random.random() < Consts.ITEM_SPOILAGE_CHANCE)
+
+    def __roll_inverted(self, quantity:int) -> int:
+        """Независимый бросок инверта для вредного предмета: единица даёт прибавку
+        вместо потерь и не расходует щит."""
+        if Consts.ITEM_INVERSION_CHANCE <= 0:
+            return 0
+        return sum(1 for _ in range(quantity)
+                   if random.random() < Consts.ITEM_INVERSION_CHANCE)
 
     async def length_change_effect(self, user: User, target:User, item:InventoryItem, length_change:int, quantity:int = 1) -> bool:
         if (await self.user_repo.update(target, length=target.length + length_change) 

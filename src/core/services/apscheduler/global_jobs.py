@@ -60,10 +60,11 @@ class GlobalJobs():
                 indexed_users[user.chat_id].append(user)
 
         for chat_id in indexed_users:
+            if (chat_id > 0): continue
             if (not BroadcastScope.allows(chat_id)): continue
             try:
-                settings:BotSettings = await self.settings_repo.get_settings(chat_id, "")
-                if (not settings.events_enabled): continue
+                settings:Optional[BotSettings] = await self.settings_repo.get_settings_if_exists(chat_id)
+                if (not settings or not settings.events_enabled): continue
                 
                 rewards: List[int] = [15, 10, 5]
                 sorted_users: List[User] = sorted(indexed_users[chat_id], 
