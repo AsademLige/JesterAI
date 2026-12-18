@@ -83,14 +83,14 @@ def spawn_quantity_text(target: User, item: BaseItem) -> str:
 
 async def is_authorized(callback: CallbackQuery) -> bool:
     if (await user_repo.is_admin(callback.from_user.id)): return True
-    await callback.answer("⛔️ Не по масти тебе такие кнопки жать...", show_alert=True)
+    await callback.answer(dict.access_denied_mem, show_alert=True)
     return False
 
 ###Главное меню настроек
 @rt.message(StateFilter(None), Command(cn.admin))
 async def open_admin_panel(message: Message, state: FSMContext):
     if (not await user_repo.is_admin(message.from_user.id)):
-        await message.answer("Не по масти тебе такие команды мне давать... ")
+        await message.answer(dict.access_denied_mem)
         return
 
     await state.set_state(AdminSettings.main)
